@@ -1,3 +1,18 @@
+# [1.0.0](https://github.com/Natteens/Dialect/compare/v0.6.1...v1.0.0) (2026-12-23)
+
+
+* feat!: rebuild Dialect authoring, runtime and debugging for 1.0 ([a6b53d0](https://github.com/Natteens/Dialect/commit/a6b53d0fb190c32cdf15e0b5bad434d5b59dddb4))
+
+
+### BREAKING CHANGES
+
+* Unity 6000.7 and Localization 2.0.0 are now the minimum versions.
+The Variable mode was removed from DialectText, along with DialectText.Blackboard, VariableReference and Resolve(context). Connect the variable to the text port instead.
+The type option was removed from the Select node: the type is chosen on its port, and existing Select nodes fall back to String until it is set again.
+Custom flow nodes implement PausesFlow instead of WaitsForInput, and ReadText now takes the port label.
+DialectProjectSettings.VisualizationEnabled and VisualizationChanged are now RuntimeDebugEnabled and RuntimeDebugChanged.
+DialectAuthoredTextResolver and the unused NodeUtility helpers were removed.
+
 ## [0.6.1](https://github.com/Natteens/Dialect/compare/v0.6.0...v0.6.1) (2026-11-06)
 
 
