@@ -7,7 +7,7 @@ using Unity.GraphToolkit.Editor;
 namespace Dialect.Editor.Nodes
 {
     [Serializable]
-    [Node("Logic", null, "Action", "Packages/com.natteens.dialect/Editor/Styles/DialectNodes.uss")]
+    [Node("Logic", DialectNodeAssets.Icons + "zap.png", "Action", DialectNodeAssets.Stylesheet)]
     public sealed class ActionNode : DialectNode, IDialectNodeCompiler
     {
         const string ACTION_PORT = "action";
@@ -33,6 +33,6 @@ namespace Dialect.Editor.Nodes
             if (context.Read<DialectAction>(ACTION_PORT) == null) context.Error("Assign an action.");
             if (!context.IsConnected(FlowOutput)) context.Error("Action must continue to another node.");
         }
-        public bool WaitsForInput => false;
+        public bool PausesFlow => false;
     }
 }

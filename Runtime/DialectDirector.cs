@@ -1,11 +1,9 @@
 using System;
 using System.Collections.Generic;
-using System.Threading;
 using Dialect.Blackboards;
 using Dialect.Core;
 using Dialect.Executors;
-using Dialect.Nodes;
-using Dialect.Values;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 using UnityEngine.Localization;
 using UnityEngine.Localization.Settings;
@@ -13,28 +11,44 @@ using UnityEngine.Localization.Settings;
 namespace Dialect
 {
     [AddComponentMenu("Dialect/Dialect Director")]
+    [NoAutoStaticsCleanup]
     public sealed class DialectDirector : MonoBehaviour
     {
         [SerializeField] DialectRuntimeGraph defaultGraph;
         [SerializeField, Min(1)] int maxAutomaticSteps = 1024;
-        [SerializeField] int randomSeed = 1979;
+        [SerializeField] bool useFixedSeed;
+        [SerializeField] int randomSeed;
 
+        DialectExecutionContext context;
         bool isPumping;
+        bool stepLimitReached;
         bool dispatchingLine;
         bool dispatchingChoices;
         PendingCommand pendingCommand;
-        int pendingChoice = -1;
-        CancellationTokenSource sessionCancellation;
-        int sessionGeneration;
+        int pendingChoice;
 
         enum PendingCommand { None, Advance, Choice, Stop }
 
         public DialectRuntimeGraph DefaultGraph { get => defaultGraph; set => defaultGraph = value; }
-        public int RandomSeed { get => randomSeed; set => randomSeed = value; }
-        public DialectSession Session { get; private set; }
+        public bool UseFixedSeed { get => useFixedSeed; set => useFixedSeed = value; }
+
+        public int RandomSeed
+        {
+            get => randomSeed;
+            set
+            {
+                randomSeed = value;
+                useFixedSeed = true;
+            }
+        }
+
+        public DialectSession Session => context?.Session;
         public bool IsRunning => Session != null && Session.State is DialectPlaybackState.Running
             or DialectPlaybackState.WaitingForAdvance or DialectPlaybackState.WaitingForChoice
             or DialectPlaybackState.Suspended;
+
+        bool IsWaiting => Session is
+            { State: DialectPlaybackState.Suspended, SuspensionKind: DialectSuspensionKind.Automatic };
 
         public event Action<DialectLine> LinePresented;
         public event Action<DialectChoiceSet> ChoicesPresented;
@@ -61,27 +75,21 @@ namespace Dialect
         void OnDisable()
         {
             LocalizationSettings.SelectedLocaleChanged -= OnLocaleChanged;
-            if (IsRunning) Terminate(DialectTerminationReason.DirectorDisabled, DialectPlaybackState.Ended);
+            if (IsRunning) Terminate(DialectTerminationReason.DirectorDisabled);
 #if UNITY_EDITOR
             EditorDirectorDisabled?.Invoke(this);
 #endif
         }
 
-        void OnDestroy() => CancelSessionOperations();
+        void Update()
+        {
+            if (IsWaiting && Session.SuspendedFrame != Time.frameCount)
+                TickWait(Time.deltaTime, Time.unscaledDeltaTime);
+        }
 
         public void Play() => Play(defaultGraph, null);
         public void Play(DialectRuntimeGraph graph) => Play(graph, null);
-
-        public void Play(DialectRuntimeGraph graph, object userData)
-        {
-            if (TryPlay(graph, userData, null)) return;
-            var details = graph == null ? "The graph is null." : string.Join(" ", graph.Diagnostics);
-            throw new InvalidOperationException($"Dialect could not start the requested graph. {details}".TrimEnd());
-        }
-
-        public bool TryPlay(DialectRuntimeGraph graph) => TryPlay(graph, null);
-
-        public bool TryPlay(DialectRuntimeGraph graph, object userData) => TryPlay(graph, userData, null);
+        public void Play(DialectRuntimeGraph graph, object userData) => Play(graph, userData, null);
 
         public void Play(DialectRuntimeGraph graph, object userData,
             IReadOnlyDictionary<string, DialectValue> overrides)
@@ -91,9 +99,14 @@ namespace Dialect
             throw new InvalidOperationException($"Dialect could not start the requested graph. {details}".TrimEnd());
         }
 
+        public bool TryPlay(DialectRuntimeGraph graph) => TryPlay(graph, null);
+
+        public bool TryPlay(DialectRuntimeGraph graph, object userData) => TryPlay(graph, userData, null);
+
         public bool TryPlay(DialectRuntimeGraph graph, object userData,
             IReadOnlyDictionary<string, DialectValue> overrides)
         {
+            if (stepLimitReached) return false;
             if (graph == null || !graph.IsValid || !graph.TryGetNode(graph.EntryNodeIndex, out _)) return false;
             DialectVariableStore variables;
             try { variables = new DialectVariableStore(graph.LocalVariables, graph.Blackboards); }
@@ -101,11 +114,18 @@ namespace Dialect
             if (overrides != null)
                 foreach (var pair in overrides)
                     if (!variables.TrySet(pair.Key, pair.Value)) return false;
-            if (IsRunning) Terminate(DialectTerminationReason.Interrupted, DialectPlaybackState.Ended);
+
+            if (IsRunning)
+            {
+                Terminate(DialectTerminationReason.Interrupted);
+                if (IsRunning) return false;
+            }
+
             pendingCommand = PendingCommand.None;
-            pendingChoice = -1;
-            BeginSessionOperations();
-            Session = new DialectSession(graph, variables, userData, randomSeed);
+            dispatchingLine = false;
+            dispatchingChoices = false;
+            var seed = useFixedSeed ? randomSeed : Guid.NewGuid().GetHashCode();
+            context = new DialectExecutionContext(this, new DialectSession(graph, variables, userData, seed));
             SessionStarted?.Invoke(Session);
             Pump();
             return true;
@@ -121,19 +141,22 @@ namespace Dialect
             }
             if (Session?.State != DialectPlaybackState.WaitingForAdvance) return false;
             MoveTo(Session.PendingTarget);
-            Session.State = DialectPlaybackState.Running;
             Pump();
             return true;
         }
 
         public bool Choose(int index)
         {
-            if (isPumping && dispatchingChoices && Session?.CurrentChoices != null && index >= 0 && index < Session.CurrentChoices.Count)
-            { pendingCommand = PendingCommand.Choice; pendingChoice = index; return true; }
-            if (Session?.State != DialectPlaybackState.WaitingForChoice || Session.CurrentChoices == null || index < 0 || index >= Session.CurrentChoices.Count) return false;
-            MoveTo(Session.CurrentChoices.Choices[index].TargetNodeIndex);
-            Session.CurrentChoices = null;
-            Session.State = DialectPlaybackState.Running;
+            if (Session?.CurrentChoices == null || index < 0 || index >= Session.CurrentChoices.Count) return false;
+            if (isPumping)
+            {
+                if (!dispatchingChoices) return false;
+                pendingCommand = PendingCommand.Choice;
+                pendingChoice = index;
+                return true;
+            }
+            if (Session.State != DialectPlaybackState.WaitingForChoice) return false;
+            MoveToChoice(index);
             Pump();
             return true;
         }
@@ -142,139 +165,60 @@ namespace Dialect
         {
             if (!IsRunning) return;
             if (isPumping) { pendingCommand = PendingCommand.Stop; return; }
-            Terminate(DialectTerminationReason.Stopped, DialectPlaybackState.Ended);
+            Terminate(DialectTerminationReason.Stopped);
         }
 
         public bool Resume()
         {
-            if (Session?.State != DialectPlaybackState.Suspended ||
-                Session.SuspensionKind == DialectSuspensionKind.Automatic) return false;
+            if (Session?.State != DialectPlaybackState.Suspended || IsWaiting) return false;
             if (Session.PendingTarget >= 0) MoveTo(Session.PendingTarget);
-            Session.PendingTarget = -1;
-            Session.SuspensionKind = DialectSuspensionKind.None;
-            Session.State = DialectPlaybackState.Running;
+            else
+            {
+                Session.SuspensionKind = DialectSuspensionKind.None;
+                Session.State = DialectPlaybackState.Running;
+            }
             Pump();
             return true;
         }
 
-        internal void PresentLine(DialectLine line)
+        internal void PresentLine(DialectSession session, DialectLine line)
         {
-            Session.CurrentLine = line;
-            Session.CurrentChoices = null;
+            if (!IsActive(session)) return;
+            session.CurrentLine = line;
+            session.CurrentChoices = null;
             dispatchingLine = true;
             try { LinePresented?.Invoke(line); }
             finally { dispatchingLine = false; }
         }
 
-        internal void PresentChoices(DialectChoiceSet choices)
+        internal void PresentChoices(DialectSession session, DialectChoiceSet choices)
         {
-            Session.CurrentChoices = choices;
-            Session.CurrentLine = default;
+            if (!IsActive(session)) return;
+            session.CurrentChoices = choices;
+            session.CurrentLine = default;
             dispatchingChoices = true;
             try { ChoicesPresented?.Invoke(choices); }
             finally { dispatchingChoices = false; }
         }
 
-        internal void ReportResolvedValue(string portId, string value)
-        {
-            if (Session?.SetValuePreview(portId, value) == true)
-                ValueResolved?.Invoke(Session, new DialectValuePreview(portId, value));
-        }
+        internal void ReportValue(DialectSession session, DialectValuePreview preview) =>
+            ValueResolved?.Invoke(session, preview);
 
-        internal void BeginWait(DialectSession session, float duration, WaitTimeMode timeMode, int target)
+        internal void TickWait(float deltaTime, float unscaledDeltaTime)
         {
-            var generation = sessionGeneration;
-            var token = sessionCancellation.Token;
-            RunWait(session, generation, duration, timeMode, target, token);
-        }
-
-        internal void BeginWaitUntil(DialectSession session, DialectValueExpression condition,
-            DialectExecutionContext context, int target)
-        {
-            var generation = sessionGeneration;
-            var token = sessionCancellation.Token;
-            RunWaitUntil(session, generation, condition, context, target, token);
-        }
-
-        async void RunWait(DialectSession session, int generation, float duration, WaitTimeMode timeMode,
-            int target, CancellationToken token)
-        {
-            try
-            {
-                if (timeMode == WaitTimeMode.Scaled)
-                    await Awaitable.WaitForSecondsAsync(duration, token);
-                else
-                {
-                    var elapsed = 0f;
-                    while (elapsed < duration)
-                    {
-                        await Awaitable.NextFrameAsync(token);
-                        elapsed += Time.unscaledDeltaTime;
-                    }
-                }
-                ContinueAutomaticSuspension(session, generation, target);
-            }
-            catch (OperationCanceledException) { }
-            catch (Exception exception) { FaultAutomaticSuspension(session, generation, exception.Message); }
-        }
-
-        async void RunWaitUntil(DialectSession session, int generation, DialectValueExpression condition,
-            DialectExecutionContext context, int target, CancellationToken token)
-        {
-            try
-            {
-                while (true)
-                {
-                    await Awaitable.NextFrameAsync(token);
-                    if (condition.Resolve(context) is not bool ready)
-                        throw new InvalidOperationException("Wait Until Condition must resolve to Boolean.");
-                    if (ready) break;
-                }
-                ContinueAutomaticSuspension(session, generation, target);
-            }
-            catch (OperationCanceledException) { }
-            catch (Exception exception) { FaultAutomaticSuspension(session, generation, exception.Message); }
-        }
-
-        void ContinueAutomaticSuspension(DialectSession session, int generation, int target)
-        {
-            if (!IsCurrentAutomaticSuspension(session, generation, target)) return;
-            MoveTo(target);
-            session.PendingTarget = -1;
-            session.SuspensionKind = DialectSuspensionKind.None;
-            session.State = DialectPlaybackState.Running;
+            var session = Session;
+            if (!IsWaiting || !session.Graph.TryGetNode(session.CurrentNodeIndex, out var node)) return;
+            bool isOver;
+            try { isOver = node.IsWaitOver(context, deltaTime, unscaledDeltaTime); }
+            catch (Exception exception) { FaultFrom(session, exception); return; }
+            if (!isOver || !IsActive(session)) return;
+            MoveTo(session.PendingTarget);
             Pump();
-        }
-
-        void FaultAutomaticSuspension(DialectSession session, int generation, string message)
-        {
-            if (!IsCurrentAutomaticSuspension(session, generation, session.PendingTarget)) return;
-            Fault(message, DialectTerminationReason.ExecutionError);
-        }
-
-        bool IsCurrentAutomaticSuspension(DialectSession session, int generation, int target) =>
-            ReferenceEquals(Session, session) && sessionGeneration == generation &&
-            session.State == DialectPlaybackState.Suspended &&
-            session.SuspensionKind == DialectSuspensionKind.Automatic && session.PendingTarget == target;
-
-        void BeginSessionOperations()
-        {
-            CancelSessionOperations();
-            sessionGeneration++;
-            sessionCancellation = new CancellationTokenSource();
-        }
-
-        void CancelSessionOperations()
-        {
-            if (sessionCancellation == null) return;
-            sessionCancellation.Cancel();
-            sessionCancellation.Dispose();
-            sessionCancellation = null;
         }
 
         void Pump()
         {
-            if (isPumping || Session == null) return;
+            if (isPumping) return;
             isPumping = true;
             try
             {
@@ -282,33 +226,43 @@ namespace Dialect
                 while (Session.State == DialectPlaybackState.Running)
                 {
                     if (++steps > maxAutomaticSteps)
-                    { Fault("Automatic execution exceeded the configured step limit.", DialectTerminationReason.RunawayExecution); break; }
-                    if (!Session.Graph.TryGetNode(Session.CurrentNodeIndex, out var node))
-                    { Fault($"Node index {Session.CurrentNodeIndex} is invalid.", DialectTerminationReason.ExecutionError); break; }
-
-                    Session.CurrentNodeId = node.AuthoringId;
-                    NodeEntered?.Invoke(Session, node);
-                    DialectExecutionResult result;
-                    try
                     {
-                        result = node.Execute(new DialectExecutionContext(this, Session.Graph, Session, Session.Variables, Session.UserData));
+                        stepLimitReached = true;
+                        Fault("Automatic execution exceeded the configured step limit.", DialectTerminationReason.RunawayExecution);
+                        break;
                     }
-                    catch (Exception exception)
-                    { Fault(exception.Message, DialectTerminationReason.ExecutionError); break; }
-
-                    Apply(result);
+                    Step(context);
                     ApplyPendingCommand();
                 }
             }
-            finally { isPumping = false; }
-            ApplyPendingCommand();
+            finally
+            {
+                isPumping = false;
+                stepLimitReached = false;
+            }
+        }
+
+        void Step(DialectExecutionContext step)
+        {
+            var session = step.Session;
+            if (!session.Graph.TryGetNode(session.CurrentNodeIndex, out var node))
+            { Fault($"Node index {session.CurrentNodeIndex} is invalid.", DialectTerminationReason.ExecutionError); return; }
+
+            session.CurrentNodeId = node.AuthoringId;
+            NodeEntered?.Invoke(session, node);
+            if (!IsActive(session)) return;
+
+            DialectExecutionResult result;
+            try { result = node.Execute(step); }
+            catch (Exception exception) { FaultFrom(session, exception); return; }
+            if (IsActive(session)) Apply(result);
         }
 
         void Apply(DialectExecutionResult result)
         {
             switch (result.Kind)
             {
-                case DialectExecutionKind.Continue: MoveTo(result.TargetNodeIndex); break;
+                case DialectExecutionKind.Continue: MoveTo(result.TargetNodeIndex, result.OutputIndex); break;
                 case DialectExecutionKind.WaitForAdvance:
                     Session.PendingTarget = result.TargetNodeIndex;
                     Session.State = DialectPlaybackState.WaitingForAdvance;
@@ -317,64 +271,84 @@ namespace Dialect
                 case DialectExecutionKind.Suspended:
                     Session.PendingTarget = result.TargetNodeIndex;
                     Session.SuspensionKind = result.SuspensionKind;
+                    Session.SuspendedFrame = Time.frameCount;
                     Session.State = DialectPlaybackState.Suspended;
                     break;
-                case DialectExecutionKind.End: Terminate(DialectTerminationReason.Completed, DialectPlaybackState.Ended); break;
+                case DialectExecutionKind.End: Terminate(DialectTerminationReason.Completed); break;
             }
         }
 
         void ApplyPendingCommand()
         {
-            var command = pendingCommand;
-            var choice = pendingChoice;
-            pendingCommand = PendingCommand.None;
-            pendingChoice = -1;
-            if (command == PendingCommand.Stop) Terminate(DialectTerminationReason.Stopped, DialectPlaybackState.Ended);
-            else if (command == PendingCommand.Advance && Session?.State == DialectPlaybackState.WaitingForAdvance)
-            { MoveTo(Session.PendingTarget); Session.State = DialectPlaybackState.Running; }
-            else if (command == PendingCommand.Choice && Session?.State == DialectPlaybackState.WaitingForChoice &&
-                     choice >= 0 && choice < Session.CurrentChoices.Count)
-            { MoveTo(Session.CurrentChoices.Choices[choice].TargetNodeIndex); Session.State = DialectPlaybackState.Running; }
+            while (pendingCommand != PendingCommand.None)
+            {
+                var command = pendingCommand;
+                pendingCommand = PendingCommand.None;
+                switch (command)
+                {
+                    case PendingCommand.Stop when IsRunning:
+                        Terminate(DialectTerminationReason.Stopped);
+                        break;
+                    case PendingCommand.Advance when Session.State == DialectPlaybackState.WaitingForAdvance:
+                        MoveTo(Session.PendingTarget);
+                        break;
+                    case PendingCommand.Choice when Session.State == DialectPlaybackState.WaitingForChoice:
+                        MoveToChoice(pendingChoice);
+                        break;
+                }
+            }
         }
 
         void OnLocaleChanged(Locale locale)
         {
-            if (!IsRunning || Session == null || !Session.Graph.TryGetNode(Session.CurrentNodeIndex, out var node)) return;
-            node.RefreshPresentation(new DialectExecutionContext(this, Session.Graph, Session, Session.Variables, Session.UserData));
+            if (IsRunning && Session.Graph.TryGetNode(Session.CurrentNodeIndex, out var node))
+                node.RefreshPresentation(context);
         }
 
-        void MoveTo(int target)
+        void MoveToChoice(int index) => MoveTo(Session.CurrentChoices.Choices[index].TargetNodeIndex, index);
+
+        void MoveTo(int target, int outputIndex = DialectTransition.AnyOutput)
         {
-            if (Session == null) return;
-            var from = Session.CurrentNodeIndex;
-            Session.CurrentNodeIndex = target;
-            if (Session.Graph.TryGetTransition(from, target, out var transition))
-            {
-                Session.LastTransition = transition;
-                Transitioned?.Invoke(Session, transition);
-            }
+            var session = Session;
+            var from = session.CurrentNodeIndex;
+            session.CurrentNodeIndex = target;
+            session.CurrentChoices = null;
+            session.PendingTarget = -1;
+            session.WaitDuration = 0f;
+            session.SuspensionKind = DialectSuspensionKind.None;
+            session.State = DialectPlaybackState.Running;
+            if (!session.Graph.TryGetTransition(from, target, outputIndex, out var transition)) return;
+            session.LastTransition = transition;
+            Transitioned?.Invoke(session, transition);
+        }
+
+        bool IsActive(DialectSession session) => ReferenceEquals(Session, session) && IsRunning;
+
+        void FaultFrom(DialectSession session, Exception exception)
+        {
+            if (IsActive(session)) Fault(exception.Message, DialectTerminationReason.ExecutionError);
+            else Debug.LogException(exception, this);
         }
 
         void Fault(string message, DialectTerminationReason reason)
         {
-            CancelSessionOperations();
-            Session.State = DialectPlaybackState.Faulted;
-            Session.TerminationReason = reason;
-            SessionFaulted?.Invoke(Session, message);
-            SessionEnded?.Invoke(Session, reason);
+            var session = Session;
+            session.State = DialectPlaybackState.Faulted;
+            session.TerminationReason = reason;
+            SessionFaulted?.Invoke(session, message);
+            SessionEnded?.Invoke(session, reason);
         }
 
-        void Terminate(DialectTerminationReason reason, DialectPlaybackState state)
+        void Terminate(DialectTerminationReason reason)
         {
-            if (Session == null) return;
-            CancelSessionOperations();
-            Session.State = state;
-            Session.TerminationReason = reason;
-            Session.CurrentLine = default;
-            Session.CurrentChoices = null;
-            Session.PendingTarget = -1;
-            Session.SuspensionKind = DialectSuspensionKind.None;
-            SessionEnded?.Invoke(Session, reason);
+            var session = Session;
+            session.State = DialectPlaybackState.Ended;
+            session.TerminationReason = reason;
+            session.CurrentLine = default;
+            session.CurrentChoices = null;
+            session.PendingTarget = -1;
+            session.SuspensionKind = DialectSuspensionKind.None;
+            SessionEnded?.Invoke(session, reason);
         }
     }
 }

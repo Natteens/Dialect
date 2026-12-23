@@ -1,3 +1,6 @@
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
 using Dialect.Blackboards;
 using Dialect.Editor;
 using Dialect.Editor.Inspectors;
@@ -6,6 +9,7 @@ using NUnit.Framework;
 using Unity.GraphToolkit.Editor;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.TestTools;
 using UnityEngine.UIElements;
 
 namespace Dialect.Tests.Editor
@@ -19,6 +23,7 @@ namespace Dialect.Tests.Editor
             public DialectVariableReference reference;
         }
 
+        const int FramesToRefresh = 120;
         const string GraphPath = "Assets/__DialectAuthoringUITest.dlg";
         const string BoardPath = "Assets/__DialectAuthoringUITestBoard.asset";
 
@@ -84,6 +89,72 @@ namespace Dialect.Tests.Editor
             finally { Object.DestroyImmediate(board); }
         }
 
+        [UnityTest]
+        public IEnumerator ChangingAVariableTypeCanBeUndone()
+        {
+            var board = ScriptableObject.CreateInstance<DialectBlackboard>();
+            var definition = board.AddVariable("Player Name", new DialectStringValue("Player"));
+            AssetDatabase.CreateAsset(board, BoardPath);
+            var window = ScriptableObject.CreateInstance<EditorWindow>();
+            window.Show();
+            try
+            {
+                var property = new SerializedObject(board).FindProperty("variables").GetArrayElementAtIndex(0);
+                window.rootVisualElement.Add(new DialectVariableDefinitionDrawer().CreatePropertyGUI(property));
+                var type = window.rootVisualElement.Q<EnumField>();
+                yield return null;
+
+                type.value = DialectValueType.Boolean;
+                Assert.That(definition.Type, Is.EqualTo(DialectValueType.Boolean));
+                Undo.PerformUndo();
+                for (var frame = 0; frame < FramesToRefresh && !type.value.Equals(DialectValueType.String); frame++) yield return null;
+
+                Assert.That(board.Variables[0].DefaultValue.BoxedValue, Is.EqualTo("Player"));
+                Assert.That(type.value, Is.EqualTo(DialectValueType.String));
+            }
+            finally { window.Close(); }
+        }
+
+        [UnityTest]
+        public IEnumerator BlackboardsWindowEditsTheOpenGraphAndFollowsUndo()
+        {
+            var board = ScriptableObject.CreateInstance<DialectBlackboard>();
+            AssetDatabase.CreateAsset(board, BoardPath);
+            DialectGraph.CreateInitialized(GraphPath);
+            AssetDatabase.OpenAsset(AssetDatabase.LoadMainAssetAtPath(GraphPath));
+            var guid = AssetDatabase.AssetPathToGUID(GraphPath);
+            Assert.That(DialectGraph.TryFindOpen(guid, out var graph), Is.True);
+            DialectGraphBlackboardsWindow.Open(graph);
+            var window = EditorWindow.GetWindow<DialectGraphBlackboardsWindow>();
+            try
+            {
+                yield return null;
+                var list = window.rootVisualElement.Q<ListView>();
+
+                window.Link(board);
+                Assert.That(LinkedBlackboards(guid), Is.EqualTo(new[] { board }));
+                Assert.That(list.itemsSource, Has.Count.EqualTo(1));
+
+                Undo.PerformUndo();
+                for (var frame = 0; frame < FramesToRefresh && list.itemsSource.Count > 0; frame++) yield return null;
+                Assert.That(LinkedBlackboards(guid), Is.Empty);
+                Assert.That(list.itemsSource, Is.Empty);
+
+                window.Link(board);
+                window.Remove(board);
+                Assert.That(LinkedBlackboards(guid), Is.Empty);
+            }
+            finally
+            {
+                window.Close();
+                foreach (var open in Resources.FindObjectsOfTypeAll<EditorWindow>())
+                    if (open is IGraphWindow { Graph: DialectGraph shown } && shown.AssetGuid.ToString() == guid) open.Close();
+            }
+        }
+
+        static IReadOnlyList<DialectBlackboard> LinkedBlackboards(string guid) =>
+            DialectGraph.TryFindOpen(guid, out var graph) ? graph.Blackboards : null;
+
         [Test]
         public void SharedVariablePickerUsesLinkedBoardAndPersistsStableReference()
         {
@@ -99,11 +170,10 @@ namespace Dialect.Tests.Editor
                 var serialized = new SerializedObject(holder);
                 var property = serialized.FindProperty("reference");
                 var root = new DialectVariableReferenceDrawer(graph).CreatePropertyGUI(property);
-                var picker = root.Q<DropdownField>();
+                var picker = root.Q<PopupField<VariableChoice>>();
                 Assert.That(picker, Is.Not.Null);
-                Assert.That(picker.choices, Does.Contain("Player Name"));
-                Assert.That(picker.choices, Has.None.Contains(board.name + " /"),
-                    "A single linked board must not be selected twice in the node UI.");
+                Assert.That(picker.choices.Select(choice => choice.Name), Is.EqualTo(new[] { "None", "Player Name" }),
+                    "A single linked blackboard does not need its name in every choice.");
 
                 DialectVariableReferenceDrawer.ApplySelection(property, board, definition.Id);
                 serialized.Update();

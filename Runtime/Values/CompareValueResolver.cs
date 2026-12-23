@@ -1,5 +1,6 @@
 using System;
 using Dialect.Executors;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 
 namespace Dialect.Values
@@ -8,8 +9,12 @@ namespace Dialect.Values
     public enum DialectComparisonOperator { Equal, NotEqual, Less, LessOrEqual, Greater, GreaterOrEqual }
 
     [Serializable]
+    [NoAutoStaticsCleanup]
     public sealed class CompareValueResolver : DialectValueResolver
     {
+        static readonly object True = true;
+        static readonly object False = false;
+
         [SerializeField] DialectCompareType comparisonType;
         [SerializeField] DialectComparisonOperator comparisonOperator;
         [SerializeField] DialectValueExpression left;
@@ -26,23 +31,22 @@ namespace Dialect.Values
 
         public override Type ValueType => typeof(bool);
 
-        public override object Resolve(DialectExecutionContext context)
+        public override object Resolve(DialectExecutionContext context) => Evaluate(context) ? True : False;
+
+        bool Evaluate(DialectExecutionContext context)
         {
-            if (!Enum.IsDefined(typeof(DialectCompareType), comparisonType) ||
-                !IsSupported(comparisonType, comparisonOperator))
+            if (!IsSupported(comparisonType, comparisonOperator))
                 throw new InvalidOperationException("Compare contains an unsupported operator for its selected type.");
-            var a = left.Resolve(context);
-            var b = right.Resolve(context);
             return comparisonType switch
             {
-                DialectCompareType.String when IsString(a) && IsString(b) =>
-                    CompareEquality(string.Equals(a as string, b as string, StringComparison.Ordinal)),
-                DialectCompareType.Boolean when a is bool x && b is bool y => CompareEquality(x == y),
-                DialectCompareType.Integer when a is int x && b is int y => Compare(x, y),
-                DialectCompareType.Float when a is float x && b is float y => Compare(x, y),
-                DialectCompareType.Object when IsObject(a) && IsObject(b) =>
-                    CompareEquality((a as UnityEngine.Object) == (b as UnityEngine.Object)),
-                _ => throw new InvalidOperationException("Compare inputs do not match its selected type.")
+                DialectCompareType.String => CompareEquality(string.Equals(
+                    left.Resolve<string>(context), right.Resolve<string>(context), StringComparison.Ordinal)),
+                DialectCompareType.Boolean => CompareEquality(left.Resolve<bool>(context) == right.Resolve<bool>(context)),
+                DialectCompareType.Integer => Compare(left.Resolve<int>(context), right.Resolve<int>(context)),
+                DialectCompareType.Float => Compare(left.Resolve<float>(context), right.Resolve<float>(context)),
+                DialectCompareType.Object => CompareEquality(
+                    left.Resolve<UnityEngine.Object>(context) == right.Resolve<UnityEngine.Object>(context)),
+                _ => throw new InvalidOperationException("Compare contains an invalid type.")
             };
         }
 
@@ -69,9 +73,6 @@ namespace Dialect.Values
             DialectComparisonOperator.GreaterOrEqual => a >= b,
             _ => false
         };
-
-        static bool IsString(object value) => value == null || value is string;
-        static bool IsObject(object value) => value == null || value is UnityEngine.Object;
 
         public static bool IsSupported(DialectCompareType type, DialectComparisonOperator comparisonOperator) =>
             type is DialectCompareType.Integer or DialectCompareType.Float ||

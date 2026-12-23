@@ -4,6 +4,6 @@ GraphLogger reports zero/multiple Start, zero End, unreachable flow nodes, missi
 
 Safe actions are attached to missing Start and missing End diagnostics. They only add the absent structural node. Blackboard diagnostics offer Select Blackboard. Dialect does not delete nodes or invent narrative connections from a quick fix.
 
-The importer compiles semantic port names to explicit node indices and records port IDs for runtime visualization. It catches custom compiler exceptions and substitutes an invalid runtime node while preserving the main imported asset. `TryPlay` rejects any runtime asset with diagnostics.
+The importer compiles semantic port names to explicit node indices and records port IDs for Runtime Debug. It catches custom compiler exceptions and substitutes an invalid runtime node while preserving the main imported asset. `TryPlay` rejects any runtime asset with diagnostics.
 
 Only flow nodes participate in reachability warnings. Value and native variable nodes are dependencies rather than flow destinations, so they are not incorrectly reported as unreachable.

@@ -1,107 +1,152 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using Dialect.Blackboards;
+using Dialect.Values;
 using UnityEditor;
-using UnityEditorInternal;
+using UnityEditor.UIElements;
 using UnityEngine;
+using UnityEngine.UIElements;
 
 namespace Dialect.Editor.Inspectors
 {
     [CustomEditor(typeof(DialectBlackboard))]
     public sealed class DialectBlackboardEditor : UnityEditor.Editor
     {
-        ReorderableList list;
-        string search = string.Empty;
+        readonly List<int> shown = new();
+        ToolbarSearchField search;
+        ListView list;
+        VisualElement problems;
+        int knownCount;
 
-        void OnEnable()
+        SerializedProperty Variables => serializedObject.FindProperty("variables");
+
+        public override VisualElement CreateInspectorGUI()
         {
-            var variables = serializedObject.FindProperty("variables");
-            list = new ReorderableList(serializedObject, variables, true, true, false, true)
+            var root = DrawerUI.Root("dialect-blackboard");
+            search = new ToolbarSearchField { tooltip = "Filter variables by name or type." };
+            search.AddToClassList("dialect-blackboard__search");
+            search.RegisterValueChangedCallback(_ => ShowVariables());
+            root.Add(search);
+
+            list = new ListView
             {
-                drawHeaderCallback = rect => EditorGUI.LabelField(rect, "Variables — Name, Type, Default Value"),
-                elementHeightCallback = index => Matches(variables.GetArrayElementAtIndex(index))
-                    ? EditorGUI.GetPropertyHeight(variables.GetArrayElementAtIndex(index), true) + 6 : 0,
-                drawElementCallback = (rect, index, active, focused) =>
-                {
-                    var element = variables.GetArrayElementAtIndex(index);
-                    if (!Matches(element)) return;
-                    rect.y += 2;
-                    EditorGUI.PropertyField(rect, element, GUIContent.none, true);
-                }
+                itemsSource = shown,
+                makeItem = () => new VisualElement(),
+                bindItem = BindRow,
+                unbindItem = (row, _) => row.Clear(),
+                makeNoneElement = () => DrawerUI.EmptyLabel(Variables.arraySize == 0 ? "No variables yet." : "No variable matches this search."),
+                virtualizationMethod = CollectionVirtualizationMethod.DynamicHeight,
+                selectionType = SelectionType.None,
+                reorderMode = ListViewReorderMode.Animated,
+                showBorder = true
             };
+            list.itemIndexChanged += Move;
+            root.Add(list);
+
+            var add = new Button { text = "Add Variable" };
+            add.clicked += () => ShowAddMenu(add.worldBound);
+            root.Add(add);
+
+            problems = new VisualElement();
+            root.Add(problems);
+            root.TrackSerializedObjectValue(serializedObject, _ => OnChanged());
+            ShowVariables();
+            ShowProblems();
+            return root;
         }
 
-        public override void OnInspectorGUI()
+        void BindRow(VisualElement row, int position)
         {
-            serializedObject.Update();
-            search = EditorGUILayout.TextField(EditorGUIUtility.IconContent("Search Icon"), search);
-            list.draggable = string.IsNullOrWhiteSpace(search);
-            list.DoLayoutList();
-            if (GUILayout.Button("Add Variable")) ShowAddMenu();
-            if (list.index >= 0 && GUILayout.Button("Duplicate Selected")) Duplicate(list.index);
-            if (serializedObject.ApplyModifiedProperties())
-            {
-                foreach (var item in targets)
-                    if (item is DialectBlackboard board) board.RepairVariableIds();
-            }
-            DrawValidation();
+            var index = shown[position];
+            row.Clear();
+            row.AddToClassList("dialect-blackboard__row");
+            var variable = new PropertyField(Variables.GetArrayElementAtIndex(index));
+            variable.BindProperty(Variables.GetArrayElementAtIndex(index));
+            row.Add(variable);
+            var actions = new VisualElement();
+            actions.AddToClassList("dialect-blackboard__row-actions");
+            actions.Add(new Button(() => { Duplicate(index); ShowVariables(); }) { text = "Duplicate" });
+            actions.Add(new Button(() => Remove(index)) { text = "Remove" });
+            row.Add(actions);
         }
 
-        void ShowAddMenu()
+        void OnChanged()
+        {
+            if (Variables.arraySize != knownCount) ShowVariables();
+            ShowProblems();
+        }
+
+        void ShowVariables()
+        {
+            knownCount = Variables.arraySize;
+            shown.Clear();
+            shown.AddRange(Enumerable.Range(0, knownCount).Where(Matches));
+            list.reorderable = string.IsNullOrWhiteSpace(search.value);
+            list.Rebuild();
+        }
+
+        void ShowProblems()
+        {
+            var messages = new List<string>();
+            ((DialectBlackboard)target).GetDiagnostics(messages);
+            problems.Clear();
+            foreach (var message in messages) problems.Add(new HelpBox(message, HelpBoxMessageType.Warning));
+        }
+
+        void ShowAddMenu(Rect anchor)
         {
             var menu = new GenericMenu();
             foreach (DialectValueType type in Enum.GetValues(typeof(DialectValueType)))
-                menu.AddItem(new GUIContent(type.ToString()), false, () => Add(type));
-            menu.ShowAsContext();
+                menu.AddItem(new GUIContent(ObjectNames.NicifyVariableName(type.ToString())), false, () => Add(type));
+            menu.DropDown(anchor);
         }
 
-        void Add(DialectValueType type)
+        internal void Add(DialectValueType type)
         {
-            serializedObject.Update();
-            var variables = serializedObject.FindProperty("variables");
-            var index = variables.arraySize++;
-            var element = variables.GetArrayElementAtIndex(index);
+            var variables = Variables;
+            var element = variables.GetArrayElementAtIndex(variables.arraySize++);
             element.FindPropertyRelative("id").stringValue = Guid.NewGuid().ToString("N");
             element.FindPropertyRelative("name").stringValue = type.ToString();
-            element.FindPropertyRelative("defaultValue").managedReferenceValue = CreateValue(type);
+            element.FindPropertyRelative("defaultValue").managedReferenceValue = DialectValueUtility.Create(type);
             serializedObject.ApplyModifiedProperties();
-            list.index = index;
+            search.value = string.Empty;
+            ShowVariables();
         }
 
-        void Duplicate(int index)
+        internal void Duplicate(int index)
         {
-            var variables = serializedObject.FindProperty("variables");
+            var variables = Variables;
             variables.InsertArrayElementAtIndex(index);
             var copy = variables.GetArrayElementAtIndex(index + 1);
             copy.FindPropertyRelative("id").stringValue = Guid.NewGuid().ToString("N");
             copy.FindPropertyRelative("name").stringValue += " Copy";
+            var value = copy.FindPropertyRelative("defaultValue");
+            value.managedReferenceValue = (value.managedReferenceValue as DialectValue)?.Clone();
             serializedObject.ApplyModifiedProperties();
         }
 
-        void DrawValidation()
+        internal void Remove(int index)
         {
-            var board = (DialectBlackboard)target;
-            var diagnostics = new System.Collections.Generic.List<string>();
-            board.GetDiagnostics(diagnostics);
-            foreach (var diagnostic in diagnostics) EditorGUILayout.HelpBox(diagnostic, MessageType.Warning);
+            Variables.DeleteArrayElementAtIndex(index);
+            serializedObject.ApplyModifiedProperties();
+            ShowVariables();
         }
 
-        bool Matches(SerializedProperty element)
+        internal void Move(int from, int to)
         {
-            if (string.IsNullOrWhiteSpace(search)) return true;
-            var name = element.FindPropertyRelative("name").stringValue;
-            var value = element.FindPropertyRelative("defaultValue").managedReferenceValue as DialectValue;
-            return name.IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0 ||
-                   (value?.Type.ToString().IndexOf(search, StringComparison.OrdinalIgnoreCase) ?? -1) >= 0;
+            Variables.MoveArrayElement(from, to);
+            serializedObject.ApplyModifiedProperties();
+            ShowVariables();
         }
 
-        static DialectValue CreateValue(DialectValueType type) => type switch
+        bool Matches(int index)
         {
-            DialectValueType.LocalizedString => new DialectLocalizedStringValue(),
-            DialectValueType.Boolean => new DialectBoolValue(),
-            DialectValueType.Integer => new DialectIntValue(),
-            DialectValueType.Float => new DialectFloatValue(),
-            DialectValueType.Object => new DialectObjectValue(),
-            _ => new DialectStringValue()
-        };
+            if (string.IsNullOrWhiteSpace(search.value)) return true;
+            var variable = ((DialectBlackboard)target).Variables[index];
+            return variable != null && (Contains(variable.Name) || Contains(variable.Type.ToString()));
+        }
+
+        bool Contains(string text) => text != null && text.Contains(search.value.Trim(), StringComparison.OrdinalIgnoreCase);
     }
 }

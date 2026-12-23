@@ -17,4 +17,4 @@ Wait uses Unity's `Awaitable.WaitForSecondsAsync` for scaled time. Unscaled Wait
 
 The main events are `SessionStarted`, `NodeEntered`, `Transitioned`, `ValueResolved`, `LinePresented`, `ChoicesPresented`, `SessionFaulted`, and `SessionEnded`. Termination distinguishes Completed, Stopped, Interrupted, DirectorDisabled, InvalidGraph, ExecutionError, and RunawayExecution.
 
-Dialect publishes presentation payloads and does not depend on a presentation component. In Unity 6000.6, a consumer using the current UI Toolkit workflow can host its own visual tree with `PanelRenderer`; uGUI and custom renderers are equally valid. Dialect has no runtime dependency on `PanelRenderer`.
+Dialect publishes presentation payloads and does not depend on a presentation component. In Unity 6000.7, a consumer using the current UI Toolkit workflow can host its own visual tree with `PanelRenderer`; uGUI and custom renderers are equally valid. Dialect has no runtime dependency on `PanelRenderer`.

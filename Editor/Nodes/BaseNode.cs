@@ -20,10 +20,7 @@ namespace Dialect.Editor.Nodes
         protected static void AddFlowOutput(IPortDefinitionContext context, string name = FlowOutput, string label = "Out") =>
             context.AddOutputPort(name).WithDisplayName(label).WithConnectorUI(PortConnectorUI.Arrowhead)
                 .WithCapacity(PortCapacity.Single).Build();
-        protected static void AddValueInput<T>(IPortDefinitionContext context, string name, string label) =>
-            context.AddInputPort<T>(name).WithDisplayName(label).WithConnectorUI(PortConnectorUI.Circle)
-                .WithCapacity(PortCapacity.Single).Build();
-        protected static void AddValueInput<T>(IPortDefinitionContext context, string name, string label, string tooltip) =>
+        protected static void AddValueInput<T>(IPortDefinitionContext context, string name, string label, string tooltip = "") =>
             context.AddInputPort<T>(name).WithDisplayName(label).WithTooltip(tooltip).WithConnectorUI(PortConnectorUI.Circle)
                 .WithCapacity(PortCapacity.Single).Build();
 
@@ -42,13 +39,23 @@ namespace Dialect.Editor.Nodes
         protected static void AddValueOutput<T>(IPortDefinitionContext context, string name = ValueOutput, string label = "Value") =>
             context.AddOutputPort<T>(name).WithDisplayName(label).WithConnectorUI(PortConnectorUI.Circle)
                 .WithCapacity(PortCapacity.Multi).Build();
+
+        private protected static void AddTypedInput(IPortDefinitionContext context, string name, string label, IEnumerable<Type> types) =>
+            context.AddInputPort(name).WithDataTypes(types).WithDisplayName(label).WithConnectorUI(PortConnectorUI.Circle)
+                .WithCapacity(PortCapacity.Single).Build();
+
+        private protected static void SetDataType(Type type, params IPort[] ports)
+        {
+            foreach (var port in ports)
+                if (port != null && port.DataType != type) port.TrySetDataType(type);
+        }
     }
 
     public interface IDialectNodeCompiler
     {
         RuntimeNode Compile(DialectNodeCompilationContext context);
         void Validate(DialectNodeValidationContext context);
-        bool WaitsForInput { get; }
+        bool PausesFlow { get; }
     }
 
     public interface IDialectValueNodeCompiler
@@ -67,12 +74,12 @@ namespace Dialect.Editor.Nodes
         public DialectGraph Graph { get; }
         public DialectNode Node { get; }
         public T Read<T>(string portName) => NodeUtility.GetInputPortValue<T>(Node.GetInputPortByName(portName));
-        public DialectTextExpression ReadText(string portName) =>
-            DialectValueCompiler.CompileText(Graph, Node.GetInputPortByName(portName), diagnostics);
-        public DialectTextExpression ReadRequiredText(string portName, string label)
+        public DialectTextExpression ReadText(string portName, string label) => ReadText(portName, label, false);
+        public DialectTextExpression ReadRequiredText(string portName, string label) => ReadText(portName, label, true);
+        DialectTextExpression ReadText(string portName, string label, bool required)
         {
             var port = Node.GetInputPortByName(portName);
-            DialectValueCompiler.ValidateText(port, label, Error);
+            if (port is { IsConnected: false }) DialectValueCompiler.ValidateAuthoredText(port, label, required, Error);
             return DialectValueCompiler.CompileText(Graph, port, diagnostics);
         }
         public DialectValueExpression CompileValue(string portName, Type expectedType) =>
@@ -116,8 +123,8 @@ namespace Dialect.Editor.Nodes
             return port != null && port.IsConnected;
         }
         public T Read<T>(string portName) => NodeUtility.GetInputPortValue<T>(Node.GetInputPortByName(portName));
-        public void ValidateText(string portName, string label) => DialectValueCompiler.ValidateText(
-            Node.GetInputPortByName(portName), label, message => Error(message));
+        public void ValidateText(string portName, string label, bool required = true) => DialectValueCompiler.ValidateText(
+            Node.GetInputPortByName(portName), label, required, Error);
         public void Error(string message) => logger.LogError(message, Node);
         public void Warning(string message) => logger.LogWarning(message, Node);
     }

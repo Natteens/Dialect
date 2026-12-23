@@ -6,7 +6,7 @@ using Unity.GraphToolkit.Editor;
 namespace Dialect.Editor.Nodes
 {
     [Serializable]
-    [Node("Flow", null, "End", "Packages/com.natteens.dialect/Editor/Styles/DialectNodes.uss")]
+    [Node("Flow", DialectNodeAssets.Icons + "circle-stop.png", "End", DialectNodeAssets.Stylesheet)]
     public sealed class EndNode : DialectNode, IDialectNodeCompiler
     {
         protected override void OnDefinePorts(IPortDefinitionContext context)
@@ -18,6 +18,6 @@ namespace Dialect.Editor.Nodes
 
         public RuntimeNode Compile(DialectNodeCompilationContext context) => new EndRuntimeNode();
         public void Validate(DialectNodeValidationContext context) { }
-        public bool WaitsForInput => true;
+        public bool PausesFlow => true;
     }
 }

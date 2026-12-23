@@ -15,6 +15,8 @@ namespace Dialect.Core
 
         public virtual bool RefreshPresentation(DialectExecutionContext context) => false;
 
+        internal virtual bool IsWaitOver(DialectExecutionContext context, float deltaTime, float unscaledDeltaTime) => true;
+
         public void SetAuthoringId(string value) => authoringId = value;
     }
 }

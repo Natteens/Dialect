@@ -12,6 +12,9 @@ namespace Dialect.Editor.Inspectors
             serializedObject.Update();
             EditorGUILayout.PropertyField(serializedObject.FindProperty("defaultGraph"));
             EditorGUILayout.PropertyField(serializedObject.FindProperty("maxAutomaticSteps"));
+            var useFixedSeed = serializedObject.FindProperty("useFixedSeed");
+            EditorGUILayout.PropertyField(useFixedSeed);
+            if (useFixedSeed.boolValue) EditorGUILayout.PropertyField(serializedObject.FindProperty("randomSeed"));
             serializedObject.ApplyModifiedProperties();
 
             var director = (DialectDirector)target;

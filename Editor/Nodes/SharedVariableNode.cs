@@ -5,7 +5,7 @@ using Unity.GraphToolkit.Editor;
 
 namespace Dialect.Editor.Nodes
 {
-    [Serializable, Node("Values", null, "Shared Variable", "Packages/com.natteens.dialect/Editor/Styles/DialectNodes.uss")]
+    [Serializable, Node("Values", DialectNodeAssets.Icons + "variable.png", "Shared Variable", DialectNodeAssets.Stylesheet)]
     public sealed class SharedVariableNode : DialectValueNode, IDialectValueNodeCompiler
     {
         public const string ReferencePort = "reference";
@@ -13,25 +13,29 @@ namespace Dialect.Editor.Nodes
         protected override void OnDefinePorts(IPortDefinitionContext context)
         {
             DefaultColor = new UnityEngine.Color(.42f, .55f, .72f);
-            Subtitle = "Shared blackboard";
-            Tooltip = "Reads a typed session value from a shared Dialect Blackboard.";
+            Subtitle = "Blackboard";
+            Tooltip = "Reads a typed session value from a linked blackboard.";
             AddValueInput<DialectVariableReference>(context, ReferencePort, "Variable");
             AddValueOutput<DialectText>(context);
         }
 
         public Type ValueType => TryGetResolvedType(out var type) ? type : typeof(DialectText);
 
+        internal string VariableName => TryGetDefinition(out var definition) ? definition.Name : null;
+
         internal bool TryGetResolvedType(out Type type)
         {
+            var isResolved = TryGetDefinition(out var definition);
+            type = isResolved ? DialectValueUtility.GetSystemType(definition.Type) : typeof(DialectText);
+            return isResolved;
+        }
+
+        bool TryGetDefinition(out DialectVariableDefinition definition)
+        {
+            definition = null;
             var port = GetInputPortByName(ReferencePort);
-            if (port != null && port.TryGetValue(out DialectVariableReference reference) && reference.IsValid &&
-                reference.Blackboard.TryGetDefinition(reference.VariableId, out var definition))
-            {
-                type = DialectValueUtility.GetSystemType(definition.Type);
-                return true;
-            }
-            type = typeof(DialectText);
-            return false;
+            return port != null && port.TryGetValue(out DialectVariableReference reference) && reference.IsValid &&
+                reference.Blackboard.TryGetDefinition(reference.VariableId, out definition);
         }
 
         public DialectValueResolver CompileValue(DialectValueNodeCompilationContext context)

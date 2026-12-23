@@ -5,12 +5,12 @@ Dialect separates Graph Toolkit authoring, compiled runtime data, per-play sessi
 - [Getting started](getting-started.md)
 - [Authoring](authoring.md)
 - [Local and shared variables](variables.md)
-- [Shared blackboards](shared-blackboards.md)
+- [Blackboards](shared-blackboards.md)
 - [Localization](localization.md)
 - [Runtime API](runtime.md)
 - [Public API contracts](api.md)
 - [Custom flow and value nodes](custom-nodes.md)
 - [Validation](validation.md)
-- [Runtime debugging](debugging.md)
+- [Runtime Debug](debugging.md)
 
-Dialect requires Unity 6000.6 or newer and Unity Localization 1.5.9 or newer.
+Dialect requires Unity 6000.7 or newer and Unity Localization 2.0.0 or newer.

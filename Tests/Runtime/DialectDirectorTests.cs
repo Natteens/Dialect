@@ -312,8 +312,9 @@ namespace Dialect.Tests
             var graph = ScriptableObject.CreateInstance<DialectRuntimeGraph>();
             graph.Configure("graph", 0, new List<RuntimeNode>
             {
-                new DialogueRuntimeNode(DialectText.Blackboard(new DialectVariableReference(board, variable.Id)),
-                    DialectText.Inline("Hello"), 1), new EndRuntimeNode()
+                new DialogueRuntimeNode(
+                    new DialectTextExpression(new DialectVariableValueResolver(variable.Id, variable.Type), string.Empty),
+                    new DialectTextExpression(DialectText.Inline("Hello")), 1), new EndRuntimeNode()
             }, new List<DialectBlackboard> { board }, new List<string>());
             assets.Add(graph);
             DialectLine line = default;

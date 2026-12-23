@@ -37,6 +37,6 @@ namespace Dialect.Nodes
         }
 
         void Present(DialectExecutionContext context) =>
-            context.Director.PresentLine(new DialectLine(speaker.Resolve(context), text.Resolve(context), AuthoringId));
+            context.Director.PresentLine(context.Session, new DialectLine(speaker.Resolve(context), text.Resolve(context), AuthoringId));
     }
 }

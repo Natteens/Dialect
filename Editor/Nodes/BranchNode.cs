@@ -5,7 +5,7 @@ using Unity.GraphToolkit.Editor;
 
 namespace Dialect.Editor.Nodes
 {
-    [Serializable, Node("Flow", null, "Branch", "Packages/com.natteens.dialect/Editor/Styles/DialectNodes.uss")]
+    [Serializable, Node("Flow", DialectNodeAssets.Icons + "split.png", "Branch", DialectNodeAssets.Stylesheet)]
     public sealed class BranchNode : DialectNode, IDialectNodeCompiler
     {
         public const string ConditionPort = "condition";
@@ -33,6 +33,6 @@ namespace Dialect.Editor.Nodes
             if (!context.IsConnected(FalsePort)) context.Error("Connect the False output.");
         }
 
-        public bool WaitsForInput => false;
+        public bool PausesFlow => false;
     }
 }

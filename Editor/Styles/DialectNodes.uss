@@ -10,9 +10,13 @@
     min-height: 30px;
 }
 
-/* Runtime Debug uses Graph Toolkit's node accent as its activity cue. */
 .ge-node .ge-color-line-part {
     min-height: 5px;
+}
+
+.ge-node .ge-color-line-part__fill {
+    border-top-width: 5px;
+    border-top-color: rgb(255, 255, 255);
 }
 
 .ge-node-title-part__subtitle {
@@ -31,4 +35,121 @@
 
 .ge-node .unity-text-field__input {
     min-width: 118px;
+}
+
+.ge-node .unity-help-box {
+    max-width: 220px;
+}
+
+.dialect-hidden {
+    display: none;
+}
+
+.dialect-preview {
+    width: 400px;
+    padding: 8px;
+    border-top-width: 1px;
+    border-top-color: var(--unity-colors-default-border);
+}
+
+.dialect-preview__row {
+    flex-direction: row;
+    align-items: center;
+    min-height: 26px;
+}
+
+.dialect-preview__line {
+    align-items: flex-start;
+    min-height: 0;
+}
+
+.dialect-preview__text {
+    flex-grow: 1;
+    flex-basis: 0;
+    padding: 0;
+    white-space: pre-wrap;
+    color: var(--unity-colors-default-text);
+}
+
+.dialect-preview__speaker .dialect-preview__text {
+    -unity-font-style: bold;
+}
+
+.dialect-preview__line .dialect-preview__text {
+    font-size: 13px;
+}
+
+.dialect-preview__text--empty {
+    opacity: 0.6;
+}
+
+.dialect-preview__number {
+    width: 16px;
+    padding: 0;
+    opacity: 0.6;
+}
+
+.dialect-preview__badge {
+    margin-left: 8px;
+    padding: 1px 0;
+    font-size: 10px;
+    opacity: 0.6;
+}
+
+.dialect-preview__actions {
+    flex-direction: row;
+    justify-content: flex-end;
+    margin-top: 6px;
+}
+
+.dialect-preview__localize {
+    height: 22px;
+    margin: 0;
+    padding: 0 8px;
+}
+
+.dialect-preview__icon-button {
+    width: 22px;
+    height: 22px;
+    margin: 0 0 0 2px;
+    padding: 0;
+    align-items: center;
+    justify-content: center;
+}
+
+.dialect-preview__icon-button.dialect-preview__add {
+    margin: 0 4px 0 0;
+}
+
+.dialect-preview__icon {
+    width: 14px;
+    height: 14px;
+    -unity-background-image-tint-color: var(--unity-colors-default-text);
+}
+
+.dialect-preview__icon--plus {
+    background-image: url("../Icons/plus.png");
+}
+
+.dialect-preview__icon--x {
+    background-image: url("../Icons/x.png");
+}
+
+.dialect-preview__icon--chevron-up {
+    background-image: url("../Icons/chevron-up.png");
+}
+
+.dialect-preview__icon--chevron-down {
+    background-image: url("../Icons/chevron-down.png");
+}
+
+.dialect-preview--far .dialect-preview__actions,
+.dialect-preview--far .dialect-preview__badge,
+.dialect-preview--far .dialect-preview__icon-button {
+    display: none;
+}
+
+.dialect-preview--far .dialect-preview__text,
+.dialect-preview--far .dialect-preview__line .dialect-preview__text {
+    font-size: 20px;
 }

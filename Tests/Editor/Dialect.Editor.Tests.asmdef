@@ -7,8 +7,8 @@
     "Dialect",
     "Dialect.Editor",
     "Unity.Localization",
-    "Unity.Localization.Editor",
-    "Unity.Addressables.Editor"
+    "Unity.Addressables",
+    "Unity.ResourceManager"
   ],
   "includePlatforms": [
     "Editor"

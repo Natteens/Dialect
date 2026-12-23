@@ -16,7 +16,8 @@ namespace Dialect.Nodes
         public override DialectExecutionResult Execute(DialectExecutionContext context)
         {
             if (targets.Count == 0) throw new InvalidOperationException("Random Branch has no outputs.");
-            return DialectExecutionResult.ContinueTo(targets[context.Session.NextRandom(targets.Count)]);
+            var output = context.Session.NextRandom(targets.Count);
+            return DialectExecutionResult.ContinueTo(targets[output], output);
         }
     }
 }

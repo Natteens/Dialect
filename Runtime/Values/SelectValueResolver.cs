@@ -26,12 +26,13 @@ namespace Dialect.Values
 
         public override object Resolve(DialectExecutionContext context)
         {
-            if (condition.Resolve(context) is not bool selectTrue)
-                throw new InvalidOperationException("Select Condition must resolve to Boolean.");
-            var value = (selectTrue ? trueValue : falseValue).Resolve(context);
+            var value = Resolve<object>(context);
             if (value != null && !ValueType.IsInstanceOfType(value))
                 throw new InvalidOperationException("Select input does not match its selected type.");
             return value;
         }
+
+        public override T Resolve<T>(DialectExecutionContext context) =>
+            (condition.Resolve<bool>(context) ? trueValue : falseValue).Resolve<T>(context);
     }
 }

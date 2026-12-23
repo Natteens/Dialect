@@ -19,7 +19,7 @@ namespace Dialect.ExternalTests
         { AddFlowInput(context); AddFlowOutput(context); }
         public RuntimeNode Compile(DialectNodeCompilationContext context) => new ExternalRuntimeNode(context.Target(FlowOutput));
         public void Validate(DialectNodeValidationContext context) { }
-        public bool WaitsForInput => false;
+        public bool PausesFlow => false;
     }
 
     [Serializable]

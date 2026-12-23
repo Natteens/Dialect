@@ -14,19 +14,22 @@ namespace Dialect.Core
     [Serializable]
     public readonly struct DialectExecutionResult
     {
-        DialectExecutionResult(DialectExecutionKind kind, int targetNodeIndex, DialectSuspensionKind suspensionKind = default)
+        DialectExecutionResult(DialectExecutionKind kind, int targetNodeIndex, DialectSuspensionKind suspensionKind = default,
+            int outputIndex = DialectTransition.AnyOutput)
         {
             Kind = kind;
             TargetNodeIndex = targetNodeIndex;
             SuspensionKind = suspensionKind;
+            OutputIndex = outputIndex;
         }
 
         public DialectExecutionKind Kind { get; }
         public int TargetNodeIndex { get; }
+        public int OutputIndex { get; }
         internal DialectSuspensionKind SuspensionKind { get; }
 
-        public static DialectExecutionResult ContinueTo(int target) =>
-            new(DialectExecutionKind.Continue, target);
+        public static DialectExecutionResult ContinueTo(int target, int outputIndex = DialectTransition.AnyOutput) =>
+            new(DialectExecutionKind.Continue, target, outputIndex: outputIndex);
 
         public static DialectExecutionResult WaitForAdvance(int target) =>
             new(DialectExecutionKind.WaitForAdvance, target);

@@ -28,19 +28,13 @@ namespace Dialect.Values
 
         public Type ValueType => resolver?.ValueType ?? DialectValueUtility.GetSystemType(fallback?.Type ?? DialectValueType.String);
 
-        public object Resolve(DialectExecutionContext context)
+        public object Resolve(DialectExecutionContext context) => Resolve<object>(context);
+
+        public T Resolve<T>(DialectExecutionContext context)
         {
-            var value = resolver != null ? resolver.Resolve(context) : fallback?.BoxedValue;
-            context.ReportResolvedValue(sourcePortId, FormatPreview(value));
+            var value = resolver != null ? resolver.Resolve<T>(context) : DialectValueUtility.Read<T>(fallback);
+            context.TrackValue(sourcePortId, value);
             return value;
         }
-
-        static string FormatPreview(object value) => value switch
-        {
-            null => "null",
-            bool boolean => boolean ? "true" : "false",
-            UnityEngine.Object asset => asset != null ? asset.name : "None",
-            _ => value.ToString()
-        };
     }
 }

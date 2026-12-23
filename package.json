@@ -2,7 +2,7 @@
   "name": "com.natteens.dialect",
   "version": "0.6.1",
   "displayName": "Dialect",
-  "description": "A typed, extensible dialogue graph runtime and authoring toolkit for Unity 6.6.",
+  "description": "A typed, extensible dialogue graph runtime and authoring toolkit for Unity 6.7.",
   "keywords": [
     "Unity",
     "dialogue",
@@ -14,11 +14,11 @@
     "url": "https://github.com/Natteens",
     "email": "natteens.social@gmail.com"
   },
-  "unity": "6000.6",
+  "unity": "6000.7",
   "documentationUrl": "https://github.com/Natteens/dialect",
   "changelogUrl": "https://github.com/Natteens/dialect/blob/main/CHANGELOG.md",
   "licensesUrl": "https://github.com/Natteens/dialect/blob/main/LICENSE.md",
   "dependencies": {
-    "com.unity.localization": "1.5.9"
+    "com.unity.localization": "2.0.0"
   }
 }

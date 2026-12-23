@@ -5,21 +5,17 @@ namespace Dialect.Executors
 {
     public sealed class DialectExecutionContext
     {
-        internal DialectExecutionContext(DialectDirector director, DialectRuntimeGraph graph,
-            DialectSession session, DialectVariableStore variables, object userData)
+        internal DialectExecutionContext(DialectDirector director, DialectSession session)
         {
             Director = director;
-            Graph = graph;
             Session = session;
-            Variables = variables;
-            UserData = userData;
         }
 
         public DialectDirector Director { get; }
-        public DialectRuntimeGraph Graph { get; }
         public DialectSession Session { get; }
-        public DialectVariableStore Variables { get; }
-        public object UserData { get; }
+        public DialectRuntimeGraph Graph => Session.Graph;
+        public DialectVariableStore Variables => Session.Variables;
+        public object UserData => Session.UserData;
 
         public bool TryGetUserData<T>(out T value)
         {
@@ -33,9 +29,12 @@ namespace Dialect.Executors
             return false;
         }
 
-        public void ReportResolvedValue(string portId, string value)
+        public void ReportResolvedValue(string portId, string value) => TrackValue(portId, value ?? string.Empty);
+
+        internal void TrackValue<T>(string portId, T value)
         {
-            if (!string.IsNullOrEmpty(portId)) Director.ReportResolvedValue(portId, value);
+            if (Session.TrackValue(portId, value, out var preview))
+                Director.ReportValue(Session, new DialectValuePreview(portId, preview));
         }
     }
 }

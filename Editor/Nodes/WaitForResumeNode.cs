@@ -5,7 +5,7 @@ using Unity.GraphToolkit.Editor;
 
 namespace Dialect.Editor.Nodes
 {
-    [Serializable, Node("Flow", null, "Wait For Resume", "Packages/com.natteens.dialect/Editor/Styles/DialectNodes.uss")]
+    [Serializable, Node("Flow", DialectNodeAssets.Icons + "circle-pause.png", "Wait For Resume", DialectNodeAssets.Stylesheet)]
     public sealed class WaitForResumeNode : DialectNode, IDialectNodeCompiler
     {
         protected override void OnDefinePorts(IPortDefinitionContext context)
@@ -26,6 +26,6 @@ namespace Dialect.Editor.Nodes
                 context.Error("Wait For Resume must continue to another node.");
         }
 
-        public bool WaitsForInput => true;
+        public bool PausesFlow => true;
     }
 }

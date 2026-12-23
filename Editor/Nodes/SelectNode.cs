@@ -1,58 +1,46 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using Dialect.Blackboards;
 using Dialect.Values;
 using Unity.GraphToolkit.Editor;
 
 namespace Dialect.Editor.Nodes
 {
-    [Serializable, Node("Values", null, "Select", "Packages/com.natteens.dialect/Editor/Styles/DialectNodes.uss")]
+    [Serializable, Node("Values", DialectNodeAssets.Icons + "toggle-left.png", "Select", DialectNodeAssets.Stylesheet)]
     public sealed class SelectNode : DialectValueNode, IDialectValueNodeCompiler
     {
-        public const string TypeOption = "type";
         public const string ConditionPort = "condition";
         public const string TruePort = "trueValue";
         public const string FalsePort = "falseValue";
-
-        protected override void OnDefineOptions(IOptionDefinitionContext context) =>
-            context.AddOption<DialectValueType>(TypeOption).WithDisplayName("Value Type")
-                .WithTooltip("Controls the typed True, False, and Value ports.");
 
         protected override void OnDefinePorts(IPortDefinitionContext context)
         {
             DefaultColor = new UnityEngine.Color(.42f, .55f, .72f);
             Subtitle = "Condition ? True : False";
-            Tooltip = "Returns exactly one of two typed values.";
-            var type = ValueType;
+            Tooltip = "Returns exactly one of two typed values. Pick the type on any value port.";
             AddValueInput<bool>(context, ConditionPort, "Condition");
-            context.AddInputPort(TruePort).WithDataType(type).WithDisplayName("True").WithConnectorUI(PortConnectorUI.Circle)
-                .WithCapacity(PortCapacity.Single).Build();
-            context.AddInputPort(FalsePort).WithDataType(type).WithDisplayName("False").WithConnectorUI(PortConnectorUI.Circle)
-                .WithCapacity(PortCapacity.Single).Build();
-            context.AddOutputPort(ValueOutput).WithDataType(type).WithDisplayName("Value").WithConnectorUI(PortConnectorUI.Circle)
+            AddTypedInput(context, TruePort, "True", SelectableTypes);
+            AddTypedInput(context, FalsePort, "False", SelectableTypes);
+            context.AddOutputPort(ValueOutput).WithDataTypes(SelectableTypes).WithDisplayName("Value").WithConnectorUI(PortConnectorUI.Circle)
                 .WithCapacity(PortCapacity.Multi).Build();
         }
 
-        public Type ValueType => DialectValueUtility.GetSystemType(ReadType());
+        protected override void OnPortDataTypeChanged(IPort port, Type previousType, Type newType) =>
+            SetDataType(newType, GetInputPortByName(TruePort), GetInputPortByName(FalsePort), GetOutputPortByName(ValueOutput));
+
+        public Type ValueType => GetOutputPortByName(ValueOutput)?.DataType ?? typeof(string);
 
         public DialectValueResolver CompileValue(DialectValueNodeCompilationContext context)
         {
-            var type = ReadType();
-            if (!Enum.IsDefined(typeof(DialectValueType), type)) context.Error("Select a supported Value Type.");
+            DialectValueUtility.TryGetValueType(ValueType, out var type);
             return new SelectValueResolver(type, context.CompileValue(ConditionPort, typeof(bool)),
                 context.CompileValue(TruePort, ValueType), context.CompileValue(FalsePort, ValueType));
         }
 
-        public void Validate(DialectValueNodeValidationContext context)
-        {
-            if (context.IsStrict && !Enum.IsDefined(typeof(DialectValueType), ReadType()))
-                context.Error("Select a supported Value Type.");
-        }
+        public void Validate(DialectValueNodeValidationContext context) { }
 
-        DialectValueType ReadType()
-        {
-            var value = DialectValueType.String;
-            GetNodeOptionByName(TypeOption)?.TryGetValue(out value);
-            return value;
-        }
+        static IEnumerable<Type> SelectableTypes =>
+            Enum.GetValues(typeof(DialectValueType)).Cast<DialectValueType>().Select(DialectValueUtility.GetSystemType);
     }
 }

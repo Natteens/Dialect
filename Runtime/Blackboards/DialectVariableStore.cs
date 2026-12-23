@@ -27,8 +27,11 @@ namespace Dialect.Blackboards
         public bool TryGetValue(string id, out DialectValue value) => values.TryGetValue(id, out value);
         public bool TryGet<T>(string id, out T value)
         {
-            if (values.TryGetValue(id, out var stored) && stored.BoxedValue is T typed)
-            { value = typed; return true; }
+            values.TryGetValue(id, out var stored);
+            if (stored is DialectValue<T> typed)
+            { value = typed.Value; return true; }
+            if (stored?.BoxedValue is T converted)
+            { value = converted; return true; }
             value = default; return false;
         }
         public bool TrySet(string id, DialectValue value)

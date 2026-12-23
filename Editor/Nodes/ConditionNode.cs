@@ -7,7 +7,7 @@ using Unity.GraphToolkit.Editor;
 namespace Dialect.Editor.Nodes
 {
     [Serializable]
-    [Node("Logic", null, "Condition", "Packages/com.natteens.dialect/Editor/Styles/DialectNodes.uss")]
+    [Node("Logic", DialectNodeAssets.Icons + "circle-question-mark.png", "Condition", DialectNodeAssets.Stylesheet)]
     public sealed class ConditionNode : DialectNode, IDialectNodeCompiler
     {
         const string CONDITION_PORT = "condition";
@@ -37,6 +37,6 @@ namespace Dialect.Editor.Nodes
             if (!context.IsConnected(TRUE_PORT)) context.Error("Connect the True output.");
             if (!context.IsConnected(FALSE_PORT)) context.Error("Connect the False output.");
         }
-        public bool WaitsForInput => false;
+        public bool PausesFlow => false;
     }
 }

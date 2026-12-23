@@ -6,7 +6,7 @@ using Unity.GraphToolkit.Editor;
 namespace Dialect.Editor.Nodes
 {
     [Serializable]
-    [Node("Flow", null, "Start", "Packages/com.natteens.dialect/Editor/Styles/DialectNodes.uss")]
+    [Node("Flow", DialectNodeAssets.Icons + "circle-play.png", "Start", DialectNodeAssets.Stylesheet)]
     public sealed class StartNode : DialectNode, IDialectNodeCompiler
     {
         protected override void OnDefinePorts(IPortDefinitionContext context)
@@ -19,6 +19,6 @@ namespace Dialect.Editor.Nodes
         public RuntimeNode Compile(DialectNodeCompilationContext context) => new StartRuntimeNode(context.Target(FlowOutput));
         public void Validate(DialectNodeValidationContext context)
         { if (context.IsStrict && !context.IsConnected(FlowOutput)) context.Error("Start must be connected."); }
-        public bool WaitsForInput => false;
+        public bool PausesFlow => false;
     }
 }

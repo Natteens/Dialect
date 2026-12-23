@@ -2,21 +2,31 @@ using System;
 using System.Collections.Generic;
 using Dialect.Core;
 using Unity.GraphToolkit.Editor.GraphVisualization;
+using Unity.Scripting.LifecycleManagement;
 using UnityEditor;
 using UnityEngine;
 
-namespace Dialect.Editor.Visualization
+namespace Dialect.Editor.RuntimeDebug
 {
     [InitializeOnLoad]
-    static class DialectRuntimeVisualization
+    [NoAutoStaticsCleanup]
+    static class DialectRuntimeDebug
     {
         const double RefreshInterval = .2d;
+        const double ActivationTimeout = 1d;
+        const float IdleWireOpacity = .42f;
+        const float ActiveWireWidth = 5f;
+        const float FullProgress = 100f;
+        const float NodeMotionSpeed = 1.2f;
+        const float WireMotionSpeed = 1.4f;
+        const int MaxPreviewLength = 48;
+        const string Ellipsis = "...";
         static readonly HashSet<DialectDirector> Directors = new();
-        static readonly Dictionary<DialectSession, VisualizationState> States = new();
+        static readonly Dictionary<DialectSession, DebugState> States = new();
         static double nextRefresh;
         static bool updateSubscribed;
 
-        sealed class VisualizationState : IDisposable
+        sealed class DebugState : IDisposable
         {
             public DialectSession Session;
             public Context Context;
@@ -27,6 +37,16 @@ namespace Dialect.Editor.Visualization
             public string RenderedNodeId;
             public DialectTransition? RenderedTransition;
             public int RenderedPreviewHash;
+            public NodeReference TimedNode;
+            public bool ShowsProgress;
+
+            public void ForgetRendered()
+            {
+                ShowsProgress = false;
+                RenderedNodeId = null;
+                RenderedTransition = null;
+                RenderedPreviewHash = 0;
+            }
 
             public void Dispose()
             {
@@ -42,12 +62,12 @@ namespace Dialect.Editor.Visualization
             }
         }
 
-        static DialectRuntimeVisualization()
+        static DialectRuntimeDebug()
         {
             EditorApplication.playModeStateChanged += OnPlayModeChanged;
             DialectDirector.EditorDirectorEnabled += OnDirectorEnabled;
             DialectDirector.EditorDirectorDisabled += OnDirectorDisabled;
-            DialectProjectSettings.VisualizationChanged += OnVisualizationChanged;
+            DialectProjectSettings.RuntimeDebugChanged += OnRuntimeDebugChanged;
         }
 
         static void OnPlayModeChanged(PlayModeStateChange state)
@@ -101,15 +121,17 @@ namespace Dialect.Editor.Visualization
         static void OnValueResolved(DialectSession session, DialectValuePreview preview) { Capture(session); Replay(session); }
         static void OnSessionEnded(DialectSession session, DialectTerminationReason reason) => Remove(session);
 
-        static void OnVisualizationChanged(bool enabled)
+        static void OnRuntimeDebugChanged(bool enabled)
         {
             if (!enabled)
             {
                 foreach (var state in States.Values)
+                {
+                    state.ForgetRendered();
                     if (state.Context != null && state.Context.IsValid) state.Context.ClearAllVisualization();
+                }
                 return;
             }
-            InvalidateRenderedState();
             ScheduleReplay();
         }
 
@@ -123,7 +145,7 @@ namespace Dialect.Editor.Visualization
                     if (pair.Key != session && pair.Key.Graph == session.Graph) stale.Add(pair.Key);
                 foreach (var oldSession in stale) Remove(oldSession);
             }
-            if (!States.ContainsKey(session)) States.Add(session, new VisualizationState { Session = session });
+            if (!States.ContainsKey(session)) States.Add(session, new DebugState { Session = session });
             EnsureUpdateSubscription();
             ScheduleReplay();
         }
@@ -141,13 +163,15 @@ namespace Dialect.Editor.Visualization
 
         static void Replay(DialectSession session)
         {
-            if (!DialectProjectSettings.instance.VisualizationEnabled || session?.Graph == null || !States.TryGetValue(session, out var state)) return;
+            if (!DialectProjectSettings.instance.RuntimeDebugEnabled || session?.Graph == null || !States.TryGetValue(session, out var state)) return;
             if (!EnsureContext(state) || !state.Context.IsGraphLoaded) return;
 
             var nodeId = session.CurrentNodeId ?? string.Empty;
             var transition = session.LastTransition;
             var previewHash = PreviewHash(session.ValuePreviews);
-            if (state.RenderedNodeId == nodeId && Nullable.Equals(state.RenderedTransition, transition) && state.RenderedPreviewHash == previewHash) return;
+            var showsProgress = session.WaitProgress.HasValue;
+            if (state.RenderedNodeId == nodeId && Nullable.Equals(state.RenderedTransition, transition) &&
+                state.RenderedPreviewHash == previewHash && state.ShowsProgress == showsProgress) return;
 
             try
             {
@@ -156,21 +180,27 @@ namespace Dialect.Editor.Visualization
                 context.WireCustomizationEnabled = true;
                 context.PortPreviewEnabled = true;
                 context.ClearAllVisualization();
+                state.ForgetRendered();
 
                 foreach (var candidate in session.Graph.Transitions)
                 {
                     if (!TryParse(candidate.OutputPortId, out var candidateOutput) ||
                         !TryParse(candidate.InputPortId, out var candidateInput)) continue;
                     var inactiveWire = context.GetWireReference(candidateOutput, candidateInput);
-                    inactiveWire.Opacity = .42f;
+                    inactiveWire.Opacity = IdleWireOpacity;
                     inactiveWire.IsDashed = true;
                 }
 
                 if (TryParse(nodeId, out var parsedNode))
                 {
                     var node = context.GetNodeReference(parsedNode);
-                    node.FillAmount = 100f;
-                    context.Motion.Play(node, 1.2f);
+                    if (showsProgress)
+                    {
+                        state.TimedNode = node;
+                        state.ShowsProgress = true;
+                        ShowProgress(state);
+                    }
+                    else context.Motion.Play(node, NodeMotionSpeed);
                 }
 
                 if (transition.HasValue && TryParse(transition.Value.OutputPortId, out var output) &&
@@ -179,9 +209,9 @@ namespace Dialect.Editor.Visualization
                     var wire = context.GetWireReference(output, input);
                     wire.ClearCustomization();
                     wire.Opacity = 1f;
-                    wire.WidthOverride = 8f;
+                    wire.WidthOverride = ActiveWireWidth;
                     wire.IsDashed = false;
-                    context.Motion.Play(wire, 1.4f);
+                    context.Motion.Play(wire, WireMotionSpeed);
                 }
 
                 foreach (var preview in session.ValuePreviews)
@@ -191,19 +221,19 @@ namespace Dialect.Editor.Visualization
                 state.RenderedTransition = transition;
                 state.RenderedPreviewHash = previewHash;
             }
-            catch (ArgumentException)
-            {
-                // IsGraphLoaded can become true one update before all node views exist.
-                // Recreate the public context and replay the retained state on the next tick.
-                ResetContext(state);
-            }
-            catch (ObjectDisposedException)
+            catch (Exception exception) when (exception is ArgumentException or ObjectDisposedException)
             {
                 ResetContext(state);
             }
         }
 
-        static bool EnsureContext(VisualizationState state)
+        static void ShowProgress(DebugState state)
+        {
+            if (state.ShowsProgress && state.Context is { IsValid: true, IsGraphLoaded: true } && state.Session.WaitProgress is { } progress)
+                state.TimedNode.FillAmount = progress * FullProgress;
+        }
+
+        static bool EnsureContext(DebugState state)
         {
             if (!TryParse(state.Session.Graph.GraphId, out var graphId)) return false;
             Context active;
@@ -217,32 +247,10 @@ namespace Dialect.Editor.Visualization
                 {
                     state.WasObservedAsActive = true;
                     state.ObservedActiveContextId = activeId;
+                    return true;
                 }
-                if (state.HasObservedActiveContext && activeId != state.ObservedActiveContextId)
-                {
-                    // Graph Toolkit detaches or unregisters contexts while entering Play Mode
-                    // and while graph windows rebuild. Registry unregister does not mark the
-                    // public Context invalid, so IsValid alone can leave us holding an orphan.
-                    if (!ReferenceEquals(active, state.Context))
-                    {
-                        ResetContext(state);
-                    }
-                    else
-                    {
-                        state.ObservedActiveContextId = activeId;
-                    }
-                }
-
-                if (state.Context != null && state.Context.IsValid && active == null &&
-                    !state.WasObservedAsActive && state.Context.IsGraphLoaded &&
-                    EditorApplication.timeSinceStartup - state.ContextCreatedAt >= 1d)
-                {
-                    // Covers a context created just before Registry's Play Mode cleanup:
-                    // it can be unregistered without ever producing an active-ID change.
-                    ResetContext(state);
-                }
-
-                if (state.Context != null && state.Context.IsValid) return true;
+                if (!WasReplacedInRegistry(state, activeId) && !WasDroppedBeforeActivation(state, active)) return true;
+                ResetContext(state);
             }
 
             try { state.Context = Registry.CreateVisualizationContext(graphId); }
@@ -251,33 +259,37 @@ namespace Dialect.Editor.Visualization
             state.HasObservedActiveContext = true;
             state.WasObservedAsActive = false;
             state.ContextCreatedAt = EditorApplication.timeSinceStartup;
-            state.RenderedNodeId = null;
-            state.RenderedTransition = null;
-            state.RenderedPreviewHash = 0;
+            state.ForgetRendered();
             return state.Context != null && state.Context.IsValid;
         }
 
-        static void ResetContext(VisualizationState state)
+        static bool WasReplacedInRegistry(DebugState state, Hash128 activeId) =>
+            state.HasObservedActiveContext && activeId != state.ObservedActiveContextId;
+
+        static bool WasDroppedBeforeActivation(DebugState state, Context active) =>
+            active == null && !state.WasObservedAsActive && state.Context.IsGraphLoaded &&
+            EditorApplication.timeSinceStartup - state.ContextCreatedAt >= ActivationTimeout;
+
+        static void ResetContext(DebugState state)
         {
             if (state.Context != null && state.Context.IsValid) state.Context.Dispose();
             state.Context = null;
             state.HasObservedActiveContext = false;
             state.WasObservedAsActive = false;
-            state.RenderedNodeId = null;
-            state.RenderedTransition = null;
-            state.RenderedPreviewHash = 0;
+            state.ForgetRendered();
         }
 
         static void OnEditorUpdate()
         {
-            if (EditorApplication.timeSinceStartup < nextRefresh) return;
-            nextRefresh = EditorApplication.timeSinceStartup + RefreshInterval;
             if (States.Count == 0)
             {
                 EditorApplication.update -= OnEditorUpdate;
                 updateSubscribed = false;
                 return;
             }
+            foreach (var state in States.Values) ShowProgress(state);
+            if (EditorApplication.timeSinceStartup < nextRefresh) return;
+            nextRefresh = EditorApplication.timeSinceStartup + RefreshInterval;
             ReplayAll();
         }
 
@@ -286,16 +298,6 @@ namespace Dialect.Editor.Visualization
             if (updateSubscribed) return;
             updateSubscribed = true;
             EditorApplication.update += OnEditorUpdate;
-        }
-
-        static void InvalidateRenderedState()
-        {
-            foreach (var state in States.Values)
-            {
-                state.RenderedNodeId = null;
-                state.RenderedTransition = null;
-                state.RenderedPreviewHash = 0;
-            }
         }
 
         static int PreviewHash(IReadOnlyDictionary<string, string> previews)
@@ -312,7 +314,7 @@ namespace Dialect.Editor.Visualization
         {
             value ??= string.Empty;
             value = value.Replace('\r', ' ').Replace('\n', ' ');
-            return value.Length <= 48 ? value : value.Substring(0, 45) + "...";
+            return value.Length <= MaxPreviewLength ? value : value.Substring(0, MaxPreviewLength - Ellipsis.Length) + Ellipsis;
         }
 
         static bool TryParse(string value, out Hash128 result)

@@ -69,11 +69,17 @@ namespace Dialect.Core
             return false;
         }
 
-        public bool TryGetTransition(int from, int to, out DialectTransition transition)
+        public bool TryGetTransition(int from, int to, out DialectTransition transition) =>
+            TryGetTransition(from, to, DialectTransition.AnyOutput, out transition);
+
+        public bool TryGetTransition(int from, int to, int outputIndex, out DialectTransition transition)
         {
             for (var i = 0; i < transitions.Count; i++)
-                if (transitions[i].FromNodeIndex == from && transitions[i].TargetNodeIndex == to)
-                { transition = transitions[i]; return true; }
+            {
+                transition = transitions[i];
+                if (transition.FromNodeIndex == from && transition.TargetNodeIndex == to &&
+                    (outputIndex == DialectTransition.AnyOutput || transition.OutputIndex == outputIndex)) return true;
+            }
             transition = default;
             return false;
         }
@@ -82,15 +88,26 @@ namespace Dialect.Core
     [System.Serializable]
     public struct DialectTransition
     {
+        public const int AnyOutput = -1;
+
         [SerializeField] int fromNodeIndex;
         [SerializeField] int targetNodeIndex;
+        [SerializeField] int outputIndex;
         [SerializeField] string outputPortId;
         [SerializeField] string inputPortId;
 
-        public DialectTransition(int from, int target, string outputPort, string inputPort)
-        { fromNodeIndex = from; targetNodeIndex = target; outputPortId = outputPort; inputPortId = inputPort; }
+        public DialectTransition(int from, int target, string outputPort, string inputPort, int outputIndex = 0)
+        {
+            fromNodeIndex = from;
+            targetNodeIndex = target;
+            outputPortId = outputPort;
+            inputPortId = inputPort;
+            this.outputIndex = outputIndex;
+        }
+
         public int FromNodeIndex => fromNodeIndex;
         public int TargetNodeIndex => targetNodeIndex;
+        public int OutputIndex => outputIndex;
         public string OutputPortId => outputPortId;
         public string InputPortId => inputPortId;
     }

@@ -49,7 +49,7 @@ namespace Dialect.Nodes
         {
             var resolved = new DialectChoice[choices.Count];
             for (var i = 0; i < choices.Count; i++) resolved[i] = choices[i].Resolve(context);
-            context.Director.PresentChoices(new DialectChoiceSet(resolved));
+            context.Director.PresentChoices(context.Session, new DialectChoiceSet(resolved));
         }
     }
 }

@@ -1,6 +1,8 @@
 # Localization
 
-`DialectText` stores an Inline, Localized, or Blackboard-authored fallback. A connected value can also resolve a string, `LocalizedString`, or `DialectText` at runtime. This keeps ports dynamic without adding dynamic cases to the serialized source enum.
+`DialectText` stores Inline or Localized text. Variables reach text only through a wire: a connected value can also resolve a string, `LocalizedString`, or `DialectText` at runtime. This keeps ports dynamic while the serialized source stays limited to authored text.
+
+**Localize** on a Dialogue or Choice node moves every Inline text of that node to the String Table Collection you pick, in the project locale, and links the new entries. Speakers use `speaker.<name>` and are reused; lines and choices use `<graph>.<first words>`. One Undo reverts the node and the table.
 
 Dialect uses synchronous `LocalizedString.GetLocalizedString()` when a node presents or refreshes. Dialogue presentation needs a value immediately, and Unity Localization has already loaded the selected locale in normal gameplay. Making the whole execution pump asynchronous would add state and allocation costs without improving this contract. Projects that stream tables late should preload those tables before starting a session.
 

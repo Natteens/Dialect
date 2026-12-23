@@ -6,7 +6,7 @@ using Unity.GraphToolkit.Editor;
 
 namespace Dialect.Editor.Nodes
 {
-    [Serializable, Node("Logic", null, "Set Variable", "Packages/com.natteens.dialect/Editor/Styles/DialectNodes.uss")]
+    [Serializable, Node("Logic", DialectNodeAssets.Icons + "pencil-line.png", "Set Variable", DialectNodeAssets.Stylesheet)]
     public sealed class SetVariableNode : DialectNode, IDialectNodeCompiler
     {
         public const string TargetOption = "target";
@@ -50,7 +50,7 @@ namespace Dialect.Editor.Nodes
             if (!context.IsConnected(FlowOutput)) context.Error("Set Variable must continue to another node.");
         }
 
-        public bool WaitsForInput => false;
+        public bool PausesFlow => false;
         DialectVariableTarget ReadTarget()
         {
             var target = default(DialectVariableTarget);

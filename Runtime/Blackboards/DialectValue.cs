@@ -15,74 +15,65 @@ namespace Dialect.Blackboards
     }
 
     [Serializable]
-    public sealed class DialectStringValue : DialectValue
+    public abstract class DialectValue<T> : DialectValue
     {
-        [SerializeField] string value;
-        public DialectStringValue() { }
-        public DialectStringValue(string value) => this.value = value;
-        public string Value => value;
+        [SerializeField] T value;
+        protected DialectValue(T value) => this.value = value;
+        public T Value => value;
+        public override object BoxedValue => value;
+    }
+
+    [Serializable]
+    public sealed class DialectStringValue : DialectValue<string>
+    {
+        public DialectStringValue() : this(null) { }
+        public DialectStringValue(string value) : base(value) { }
         public override DialectValueType Type => DialectValueType.String;
-        public override object BoxedValue => value;
-        public override DialectValue Clone() => new DialectStringValue(value);
+        public override DialectValue Clone() => new DialectStringValue(Value);
     }
 
     [Serializable]
-    public sealed class DialectLocalizedStringValue : DialectValue
+    public sealed class DialectLocalizedStringValue : DialectValue<LocalizedString>
     {
-        [SerializeField] LocalizedString value = new();
-        public DialectLocalizedStringValue() { }
-        public DialectLocalizedStringValue(LocalizedString value) => this.value = value ?? new LocalizedString();
-        public LocalizedString Value => value;
+        public DialectLocalizedStringValue() : this(null) { }
+        public DialectLocalizedStringValue(LocalizedString value) : base(value ?? new LocalizedString()) { }
         public override DialectValueType Type => DialectValueType.LocalizedString;
-        public override object BoxedValue => value;
-        public override DialectValue Clone() => new DialectLocalizedStringValue { value = value };
+        public override DialectValue Clone() => new DialectLocalizedStringValue(Value);
     }
 
     [Serializable]
-    public sealed class DialectBoolValue : DialectValue
+    public sealed class DialectBoolValue : DialectValue<bool>
     {
-        [SerializeField] bool value;
-        public DialectBoolValue() { }
-        public DialectBoolValue(bool value) => this.value = value;
-        public bool Value => value;
+        public DialectBoolValue() : this(false) { }
+        public DialectBoolValue(bool value) : base(value) { }
         public override DialectValueType Type => DialectValueType.Boolean;
-        public override object BoxedValue => value;
-        public override DialectValue Clone() => new DialectBoolValue(value);
+        public override DialectValue Clone() => new DialectBoolValue(Value);
     }
 
     [Serializable]
-    public sealed class DialectIntValue : DialectValue
+    public sealed class DialectIntValue : DialectValue<int>
     {
-        [SerializeField] int value;
-        public DialectIntValue() { }
-        public DialectIntValue(int value) => this.value = value;
-        public int Value => value;
+        public DialectIntValue() : this(0) { }
+        public DialectIntValue(int value) : base(value) { }
         public override DialectValueType Type => DialectValueType.Integer;
-        public override object BoxedValue => value;
-        public override DialectValue Clone() => new DialectIntValue(value);
+        public override DialectValue Clone() => new DialectIntValue(Value);
     }
 
     [Serializable]
-    public sealed class DialectFloatValue : DialectValue
+    public sealed class DialectFloatValue : DialectValue<float>
     {
-        [SerializeField] float value;
-        public DialectFloatValue() { }
-        public DialectFloatValue(float value) => this.value = value;
-        public float Value => value;
+        public DialectFloatValue() : this(0f) { }
+        public DialectFloatValue(float value) : base(value) { }
         public override DialectValueType Type => DialectValueType.Float;
-        public override object BoxedValue => value;
-        public override DialectValue Clone() => new DialectFloatValue(value);
+        public override DialectValue Clone() => new DialectFloatValue(Value);
     }
 
     [Serializable]
-    public sealed class DialectObjectValue : DialectValue
+    public sealed class DialectObjectValue : DialectValue<UnityEngine.Object>
     {
-        [SerializeField] UnityEngine.Object value;
-        public DialectObjectValue() { }
-        public DialectObjectValue(UnityEngine.Object value) => this.value = value;
-        public UnityEngine.Object Value => value;
+        public DialectObjectValue() : this(null) { }
+        public DialectObjectValue(UnityEngine.Object value) : base(value) { }
         public override DialectValueType Type => DialectValueType.Object;
-        public override object BoxedValue => value;
-        public override DialectValue Clone() => new DialectObjectValue { value = value };
+        public override DialectValue Clone() => new DialectObjectValue(Value);
     }
 }

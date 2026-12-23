@@ -5,7 +5,7 @@ using Unity.GraphToolkit.Editor;
 
 namespace Dialect.Editor.Nodes
 {
-    [Serializable, Node("Flow", null, "Wait", "Packages/com.natteens.dialect/Editor/Styles/DialectNodes.uss")]
+    [Serializable, Node("Flow", DialectNodeAssets.Icons + "timer.png", "Wait", DialectNodeAssets.Stylesheet)]
     public sealed class WaitNode : DialectNode, IDialectNodeCompiler
     {
         public const string TimeModeOption = "timeMode";
@@ -41,7 +41,8 @@ namespace Dialect.Editor.Nodes
             if (!context.IsConnected(FlowOutput)) context.Error("Wait must continue to another node.");
         }
 
-        public bool WaitsForInput => false;
+        public bool PausesFlow => GetInputPortByName(DurationPort) is { } port &&
+            (port.IsConnected || port.TryGetValue(out float duration) && duration > 0f);
 
         WaitTimeMode ReadTimeMode()
         {

@@ -6,7 +6,7 @@ using Unity.GraphToolkit.Editor;
 
 namespace Dialect.Editor.Nodes
 {
-    [Serializable, Node("Dialogue", null, "Dialogue", "Packages/com.natteens.dialect/Editor/Styles/DialectNodes.uss")]
+    [Serializable, Node("Dialogue", DialectNodeAssets.Icons + "message-square-text.png", "Dialogue", DialectNodeAssets.Stylesheet)]
     public sealed class DialogueNode : DialectNode, IDialectNodeCompiler
     {
         public const string SpeakerPort = "speaker";
@@ -21,13 +21,14 @@ namespace Dialect.Editor.Nodes
             AddFlowOutput(context);
         }
         public RuntimeNode Compile(DialectNodeCompilationContext context) => new DialogueRuntimeNode(
-            context.ReadText(SpeakerPort), context.ReadRequiredText(TextPort, "Line"), context.Target(FlowOutput));
+            context.ReadText(SpeakerPort, "Speaker"), context.ReadRequiredText(TextPort, "Line"), context.Target(FlowOutput));
         public void Validate(DialectNodeValidationContext context)
         {
             if (!context.IsStrict) return;
+            context.ValidateText(SpeakerPort, "Speaker", required: false);
             context.ValidateText(TextPort, "Line");
             if (!context.IsConnected(FlowOutput)) context.Error("Dialogue must continue to another node.");
         }
-        public bool WaitsForInput => true;
+        public bool PausesFlow => true;
     }
 }

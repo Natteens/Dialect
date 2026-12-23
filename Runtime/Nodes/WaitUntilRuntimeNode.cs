@@ -18,13 +18,12 @@ namespace Dialect.Nodes
             this.next = next;
         }
 
-        public override DialectExecutionResult Execute(DialectExecutionContext context)
-        {
-            if (condition.Resolve(context) is not bool ready)
-                throw new InvalidOperationException("Wait Until Condition must resolve to Boolean.");
-            if (ready) return DialectExecutionResult.ContinueTo(next);
-            context.Director.BeginWaitUntil(context.Session, condition, context, next);
-            return DialectExecutionResult.SuspendAutomaticallyTo(next);
-        }
+        public override DialectExecutionResult Execute(DialectExecutionContext context) =>
+            condition.Resolve<bool>(context)
+                ? DialectExecutionResult.ContinueTo(next)
+                : DialectExecutionResult.SuspendAutomaticallyTo(next);
+
+        internal override bool IsWaitOver(DialectExecutionContext context, float deltaTime, float unscaledDeltaTime) =>
+            condition.Resolve<bool>(context);
     }
 }

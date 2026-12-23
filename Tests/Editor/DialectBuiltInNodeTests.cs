@@ -62,14 +62,14 @@ namespace Dialect.Tests.Editor
             var graph = GraphDatabase.CreateGraph<DialectGraph>(GraphPath);
             var compare = new CompareNode();
             graph.AddNode(compare);
+            Assert.That(compare.GetInputPortByName(CompareNode.LeftPort).TrySetDataType(typeof(int)), Is.True);
             Assert.That(compare.GetNodeOptionByName(CompareNode.SettingsOption).TrySetValue(
                 new DialectCompareSettings(DialectCompareType.Integer, DialectComparisonOperator.Greater)), Is.True);
             Assert.That(compare.GetInputPortByName(CompareNode.LeftPort).DataType, Is.EqualTo(typeof(int)));
             Assert.That(compare.GetInputPortByName(CompareNode.RightPort).DataType, Is.EqualTo(typeof(int)));
             Assert.That(compare.ValueType, Is.EqualTo(typeof(bool)));
 
-            Assert.That(compare.GetNodeOptionByName(CompareNode.SettingsOption).TrySetValue(
-                new DialectCompareSettings(DialectCompareType.String, DialectComparisonOperator.Greater)), Is.True);
+            Assert.That(compare.GetInputPortByName(CompareNode.RightPort).TrySetDataType(typeof(string)), Is.True);
             Assert.That(compare.GetInputPortByName(CompareNode.LeftPort).DataType, Is.EqualTo(typeof(string)));
             Assert.That(compare.GetNodeOptionByName(CompareNode.SettingsOption)
                 .TryGetValue(out DialectCompareSettings settings), Is.True);
@@ -126,18 +126,22 @@ namespace Dialect.Tests.Editor
             finally { Object.DestroyImmediate(owner); }
         }
 
-        [TestCase(DialectValueType.String, typeof(string))]
-        [TestCase(DialectValueType.LocalizedString, typeof(UnityEngine.Localization.LocalizedString))]
-        [TestCase(DialectValueType.Boolean, typeof(bool))]
-        [TestCase(DialectValueType.Integer, typeof(int))]
-        [TestCase(DialectValueType.Float, typeof(float))]
-        [TestCase(DialectValueType.Object, typeof(Object))]
-        public void SelectChangesAllValuePortsToSelectedType(DialectValueType valueType, System.Type expected)
+        [TestCase(typeof(string))]
+        [TestCase(typeof(UnityEngine.Localization.LocalizedString))]
+        [TestCase(typeof(bool))]
+        [TestCase(typeof(int))]
+        [TestCase(typeof(float))]
+        [TestCase(typeof(Object))]
+        public void SelectChangesAllValuePortsToTheTypePickedOnOnePort(System.Type expected)
         {
             var graph = GraphDatabase.CreateGraph<DialectGraph>(GraphPath);
-            var select = new SelectNode();
-            graph.AddNode(select);
-            select.GetNodeOptionByName(SelectNode.TypeOption).TrySetValue(valueType);
+            var created = new SelectNode();
+            graph.AddNode(created);
+            created.GetInputPortByName(SelectNode.FalsePort).TrySetDataType(expected);
+            GraphDatabase.SaveGraph(graph);
+
+            var select = GraphDatabase.LoadGraph<DialectGraph>(GraphPath).GetNodes().OfType<SelectNode>().Single();
+            Assert.That(select.ValueType, Is.EqualTo(expected));
             Assert.That(select.GetInputPortByName(SelectNode.TruePort).DataType, Is.EqualTo(expected));
             Assert.That(select.GetInputPortByName(SelectNode.FalsePort).DataType, Is.EqualTo(expected));
             Assert.That(select.GetOutputPortByName(DialectValueNode.ValueOutput).DataType, Is.EqualTo(expected));

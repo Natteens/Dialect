@@ -16,8 +16,7 @@ namespace Dialect.Nodes
 
         public static void Write(DialectExecutionContext context, string variableId, DialectValueType type, object value)
         {
-            var expected = DialectValueUtility.GetSystemType(type);
-            if ((value == null && expected.IsValueType) || (value != null && !expected.IsInstanceOfType(value)))
+            if (!DialectValueUtility.Accepts(DialectValueUtility.GetSystemType(type), value))
                 throw new InvalidOperationException("The value does not match the selected session variable type.");
             var resolved = DialectValueUtility.Create(type, value);
             if (!context.Variables.TrySet(variableId, resolved))

@@ -24,13 +24,13 @@ namespace Dialect.Values
 
         public string Resolve(DialectExecutionContext context)
         {
-            if (resolver == null) return fallback.Resolve(context);
+            if (resolver == null) return fallback.Resolve();
             var value = resolver.Resolve(context);
             var text = value switch
             {
                 string literal => literal,
                 LocalizedString localized => DialectText.ResolveLocalized(localized),
-                DialectText authored => authored.Resolve(context),
+                DialectText authored => authored.Resolve(),
                 _ => string.Empty
             };
             context.ReportResolvedValue(sourcePortId, text);

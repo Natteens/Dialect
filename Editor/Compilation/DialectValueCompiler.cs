@@ -5,8 +5,6 @@ using Dialect.Editor.Nodes;
 using Dialect.Values;
 using Unity.GraphToolkit.Editor;
 using UnityEngine.Localization;
-using UnityEngine.Localization.Tables;
-using UnityEditor.Localization;
 
 namespace Dialect.Editor
 {
@@ -42,18 +40,28 @@ namespace Dialect.Editor
             return new DialectTextExpression(resolver, output.ID.ToString());
         }
 
-        public static void ValidateText(IPort input, string label, Action<string> error)
+        public static void ValidateText(IPort input, string label, bool required, Action<string> error)
         {
             if (input == null) { error($"{label} input is missing."); return; }
-            if (!input.IsConnected)
-            {
-                if (!input.TryGetValue(out DialectText text) || text.IsEmpty) error($"{label} is empty.");
-                else ValidateLocalization(text, label, error);
-                return;
-            }
+            if (!input.IsConnected) { ValidateAuthoredText(input, label, required, error); return; }
             var output = input.FirstConnectedPort;
-            if (output == null || !IsTextType(output.DataType)) error($"{label} has an incompatible value connection.");
+            if (output == null || !IsTextType(GetValueType(output))) error($"{label} has an incompatible value connection.");
         }
+
+        public static void ValidateAuthoredText(IPort input, string label, bool required, Action<string> error)
+        {
+            input.TryGetValue(out DialectText text);
+            if (!text.HasSupportedSource)
+                error($"{label} uses the removed Variable mode. Choose Inline or Localized, or connect a Shared Variable node.");
+            else if (text.IsEmpty)
+            {
+                if (required) error($"{label} is empty.");
+            }
+            else if (text.Source == DialectTextSource.Localized) ValidateLocalization(text.LocalizedValue, label, error);
+        }
+
+        static Type GetValueType(IPort output) =>
+            output.GetNode() is IDialectValueNodeCompiler compiler ? compiler.ValueType : output.DataType;
 
         public static bool IsTextType(Type type) => type == typeof(string) || type == typeof(LocalizedString) || type == typeof(DialectText);
 
@@ -66,7 +74,8 @@ namespace Dialect.Editor
             }
             if (!input.IsConnected)
             {
-                if (!TryReadPortValue(input, expectedType, out var fallback))
+                input.TryGetValue(out object raw);
+                if (!TryCreateValue(expectedType, raw, out var fallback))
                     diagnostics.Add($"Value input '{input.DisplayName}' could not be read as {expectedType.Name}.");
                 return new DialectValueExpression(fallback);
             }
@@ -100,77 +109,43 @@ namespace Dialect.Editor
             }
         }
 
-        static bool TryReadPortValue(IPort input, Type type, out DialectValue value)
+        static void ValidateLocalization(LocalizedString localized, string label, Action<string> error)
         {
-            if (type == typeof(string) && input.TryGetValue(out string text)) { value = new DialectStringValue(text); return true; }
-            if (type == typeof(LocalizedString) && input.TryGetValue(out LocalizedString localized)) { value = new DialectLocalizedStringValue(localized); return true; }
-            if (type == typeof(bool) && input.TryGetValue(out bool boolean)) { value = new DialectBoolValue(boolean); return true; }
-            if (type == typeof(int) && input.TryGetValue(out int integer)) { value = new DialectIntValue(integer); return true; }
-            if (type == typeof(float) && input.TryGetValue(out float number)) { value = new DialectFloatValue(number); return true; }
-            if (typeof(UnityEngine.Object).IsAssignableFrom(type) && input.TryGetValue(out UnityEngine.Object asset))
-            { value = new DialectObjectValue(asset); return true; }
-            value = null;
-            return false;
-        }
-
-        static void ValidateLocalization(DialectText text, string label, Action<string> error)
-        {
-            if (text.Source != DialectTextSource.Localized || text.LocalizedValue == null || text.LocalizedValue.IsEmpty) return;
-            var localized = text.LocalizedValue;
-            var collection = LocalizationEditorSettings.GetStringTableCollection(localized.TableReference);
-            if (collection == null)
-            {
-                error($"{label} references a missing localization table.");
-                return;
-            }
-            var entry = localized.TableEntryReference;
-            var exists = entry.ReferenceType switch
-            {
-                TableEntryReference.Type.Name => collection.SharedData.GetEntry(entry.Key) != null,
-                TableEntryReference.Type.Id => collection.SharedData.GetEntry(entry.KeyId) != null,
-                _ => false
-            };
-            if (!exists) error($"{label} references a missing localization entry.");
+            if (DialectTextLocalizer.TryFindEntry(localized, out var collection, out _)) return;
+            error($"{label} references a missing localization {(collection == null ? "table" : "entry")}.");
         }
 
         static DialectValueResolver CompileVariable(IVariable variable, ICollection<string> diagnostics)
         {
             if (variable == null) { diagnostics.Add("Connected graph variable is missing."); return null; }
-            if (!TryCreateValue(variable.DataType, variable, out var value))
-            { diagnostics.Add($"Local variable '{variable.Name}' uses unsupported type {variable.DataType.Name}."); return null; }
+            if (!TryCreateValue(variable, out var value)) { diagnostics.Add(UnsupportedVariable(variable)); return null; }
             return new DialectVariableValueResolver(variable.ID.ToString(), value.Type);
         }
 
         static DialectValueResolver CompileConstant(IConstantNode constant, ICollection<string> diagnostics)
         {
-            if (constant.TryGetValue(out string text)) return new DialectConstantValueResolver(new DialectStringValue(text));
-            if (constant.TryGetValue(out LocalizedString localized)) return new DialectConstantValueResolver(new DialectLocalizedStringValue(localized));
-            if (constant.TryGetValue(out DialectText authored)) return new DialectAuthoredTextResolver(authored);
-            if (constant.TryGetValue(out bool boolean)) return new DialectConstantValueResolver(new DialectBoolValue(boolean));
-            if (constant.TryGetValue(out int integer)) return new DialectConstantValueResolver(new DialectIntValue(integer));
-            if (constant.TryGetValue(out float number)) return new DialectConstantValueResolver(new DialectFloatValue(number));
-            if (constant.TryGetValue(out UnityEngine.Object asset)) return new DialectConstantValueResolver(new DialectObjectValue(asset));
+            constant.TryGetValue(out object raw);
+            if (TryCreateValue(constant.DataType, raw, out var value)) return new DialectConstantValueResolver(value);
             diagnostics.Add($"Constant uses unsupported type {constant.DataType.Name}.");
             return null;
         }
 
-        public static bool TryCreateValue(Type type, IVariable variable, out DialectValue value)
+        public static string UnsupportedVariable(IVariable variable) =>
+            $"Local variable '{variable.Name}' uses unsupported type {variable.DataType.Name}.";
+
+        public static bool TryCreateValue(IVariable variable, out DialectValue value)
         {
-            if (type == typeof(string) && variable.TryGetDefaultValue(out string text)) { value = new DialectStringValue(text); return true; }
-            if (type == typeof(LocalizedString) && variable.TryGetDefaultValue(out LocalizedString localized)) { value = new DialectLocalizedStringValue(localized); return true; }
-            // A Text variable is authored as DialectText but is stored, wired and resolved as the plain string or LocalizedString it holds.
-            if (type == typeof(DialectText) && variable.TryGetDefaultValue(out DialectText authored))
-            {
-                if (authored.Source == DialectTextSource.Localized) { value = new DialectLocalizedStringValue(authored.LocalizedValue); return true; }
-                if (authored.Source == DialectTextSource.Inline) { value = new DialectStringValue(authored.InlineValue ?? string.Empty); return true; }
-            }
-            if (type == typeof(bool) && variable.TryGetDefaultValue(out bool boolean)) { value = new DialectBoolValue(boolean); return true; }
-            if (type == typeof(int) && variable.TryGetDefaultValue(out int integer)) { value = new DialectIntValue(integer); return true; }
-            if (type == typeof(float) && variable.TryGetDefaultValue(out float number)) { value = new DialectFloatValue(number); return true; }
-            if (typeof(UnityEngine.Object).IsAssignableFrom(type) && variable.TryGetDefaultValue(out UnityEngine.Object asset))
-            { value = new DialectObjectValue(asset); return true; }
+            variable.TryGetDefaultValue(out object raw);
+            return TryCreateValue(variable.DataType, raw, out value);
+        }
+
+        static bool TryCreateValue(Type type, object raw, out DialectValue value)
+        {
             value = null;
-            return false;
+            if (!DialectValueUtility.Accepts(type, raw)) return false;
+            if (raw is DialectText { HasSupportedSource: true } text) value = text.ToValue();
+            else if (DialectValueUtility.TryGetValueType(type, out var valueType)) value = DialectValueUtility.Create(valueType, raw);
+            return value != null;
         }
     }
 }

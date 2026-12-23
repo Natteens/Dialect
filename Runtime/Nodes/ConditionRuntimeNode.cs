@@ -9,6 +9,9 @@ namespace Dialect.Nodes
     [Serializable]
     public sealed class ConditionRuntimeNode : RuntimeNode
     {
+        const int TrueOutput = 0;
+        const int FalseOutput = 1;
+
         [SerializeField] DialectCondition condition;
         [SerializeField] int whenTrue = -1;
         [SerializeField] int whenFalse = -1;
@@ -21,6 +24,8 @@ namespace Dialect.Nodes
         }
 
         public override DialectExecutionResult Execute(DialectExecutionContext context) =>
-            DialectExecutionResult.ContinueTo(condition != null && condition.Evaluate(context) ? whenTrue : whenFalse);
+            condition != null && condition.Evaluate(context)
+                ? DialectExecutionResult.ContinueTo(whenTrue, TrueOutput)
+                : DialectExecutionResult.ContinueTo(whenFalse, FalseOutput);
     }
 }

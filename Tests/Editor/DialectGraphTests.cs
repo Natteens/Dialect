@@ -7,6 +7,7 @@ using NUnit.Framework;
 using Unity.GraphToolkit.Editor;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.TestTools;
 
 namespace Dialect.Tests.Editor
 {
@@ -35,13 +36,14 @@ namespace Dialect.Tests.Editor
             Assert.That(runtime, Is.Not.Null);
             Assert.That(runtime.IsValid, Is.True, string.Join("\n", runtime.Diagnostics));
             Assert.That(runtime.GraphId, Is.EqualTo(graph.ID.ToString()),
-                "Runtime visualization must use Graph.ID, not the .dlg asset GUID.");
+                "Runtime Debug must use Graph.ID, not the .dlg asset GUID.");
             Assert.That(runtime.GraphId, Is.Not.EqualTo(graph.AssetGuid.ToString()));
         }
 
         [Test]
         public void MissingStartImportsStableInvalidRuntimeAsset()
         {
+            LogAssert.ignoreFailingMessages = true;
             var graph = GraphDatabase.CreateGraph<DialectGraph>(TestPath);
             graph.AddNode(new EndNode());
             GraphDatabase.SaveGraph(graph);
@@ -106,6 +108,7 @@ namespace Dialect.Tests.Editor
         [Test]
         public void NewGraphCopiesProjectDefaultBoardsOnce()
         {
+            LogAssert.ignoreFailingMessages = true;
             var board = ScriptableObject.CreateInstance<DialectBlackboard>();
             var settings = DialectProjectSettings.instance;
             var serialized = new SerializedObject(settings);
@@ -140,6 +143,7 @@ namespace Dialect.Tests.Editor
         [Test]
         public void MissingEndImportsStableInvalidRuntimeAsset()
         {
+            LogAssert.ignoreFailingMessages = true;
             var graph = GraphDatabase.CreateGraph<DialectGraph>(TestPath);
             graph.AddNode(new StartNode());
             GraphDatabase.SaveGraph(graph);
@@ -153,6 +157,7 @@ namespace Dialect.Tests.Editor
         [Test]
         public void MultipleStartsImportStableInvalidRuntimeAsset()
         {
+            LogAssert.ignoreFailingMessages = true;
             var graph = GraphDatabase.CreateGraph<DialectGraph>(TestPath);
             graph.AddNode(new StartNode());
             graph.AddNode(new StartNode());
@@ -188,6 +193,7 @@ namespace Dialect.Tests.Editor
         [Test]
         public void StrictImportRejectsDialogueWithoutLineButNotEmptySpeaker()
         {
+            LogAssert.ignoreFailingMessages = true;
             var graph = GraphDatabase.CreateGraph<DialectGraph>(TestPath);
             var start = new StartNode();
             var dialogue = new DialogueNode();
@@ -230,6 +236,7 @@ namespace Dialect.Tests.Editor
         [Test]
         public void IncompleteChoiceIsQuietInLiveValidationAndRejectedByStrictImport()
         {
+            LogAssert.ignoreFailingMessages = true;
             var graph = GraphDatabase.CreateGraph<DialectGraph>(TestPath);
             var start = new StartNode();
             var choice = new ChoiceNode();

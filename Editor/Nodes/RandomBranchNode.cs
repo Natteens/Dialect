@@ -6,19 +6,19 @@ using Unity.GraphToolkit.Editor;
 
 namespace Dialect.Editor.Nodes
 {
-    [Serializable, Node("Flow", null, "Random Branch", "Packages/com.natteens.dialect/Editor/Styles/DialectNodes.uss")]
+    [Serializable, Node("Flow", DialectNodeAssets.Icons + "dices.png", "Random Branch", DialectNodeAssets.Stylesheet)]
     public sealed class RandomBranchNode : DialectNode, IDialectNodeCompiler
     {
         public const string CountOption = "branches";
 
         protected override void OnDefineOptions(IOptionDefinitionContext context) =>
             context.AddOption<DialectPortCount>(CountOption).WithDisplayName("Outputs")
-                .WithTooltip("Add or remove uniform random outputs.").WithDefaultValue(new DialectPortCount(2));
+                .WithTooltip("Add or remove uniform random outputs.").WithDefaultValue(DialectPortCount.Default);
 
         protected override void OnDefinePorts(IPortDefinitionContext context)
         {
             DefaultColor = new UnityEngine.Color(.47f, .38f, .7f);
-            Subtitle = "Deterministic session random";
+            Subtitle = "Uniform random";
             AddFlowInput(context);
             for (var i = 0; i < GetCount(); i++) AddFlowOutput(context, OutputName(i), $"Output {i + 1}");
         }
@@ -37,10 +37,10 @@ namespace Dialect.Editor.Nodes
                 if (!context.IsConnected(OutputName(i))) context.Error($"Connect Output {i + 1}.");
         }
 
-        public bool WaitsForInput => false;
+        public bool PausesFlow => false;
         int GetCount()
         {
-            var value = new DialectPortCount(2);
+            var value = DialectPortCount.Default;
             GetNodeOptionByName(CountOption)?.TryGetValue(out value);
             return value.Count;
         }

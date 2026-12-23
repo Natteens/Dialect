@@ -2,9 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Dialect.Blackboards;
+using Dialect.Core;
 using Dialect.Editor.Nodes;
 using Unity.GraphToolkit.Editor;
+using UnityEditor;
 using UnityEngine;
+using UnityEngine.UIElements;
 
 namespace Dialect.Editor
 {
@@ -12,8 +15,11 @@ namespace Dialect.Editor
     public sealed class DialectGraph : Graph
     {
         public const string AssetExtension = "dlg";
+        internal const string AutomaticCycleMessage = "The graph contains a loop that never pauses. Add a Dialogue, Choice or Wait node inside it.";
         [SerializeField] List<DialectBlackboard> blackboards = new();
-        [System.NonSerialized] bool strictValidationRequested;
+        [NonSerialized] bool strictValidation;
+        [NonSerialized] bool hasImportErrors;
+        [field: NonSerialized] internal event Action<GraphChanges> Changed;
         public IReadOnlyList<DialectBlackboard> Blackboards => blackboards;
 
         public bool LinkBlackboard(DialectBlackboard blackboard)
@@ -49,31 +55,67 @@ namespace Dialect.Editor
             return graph;
         }
 
+        internal static bool TryFindWindow(IPanel panel, out EditorWindow window, out DialectGraph graph)
+        {
+            window = panel == null ? null : GraphWindows().FirstOrDefault(candidate => candidate.rootVisualElement.panel == panel);
+            graph = OpenGraph(window);
+            return graph != null;
+        }
+
+        internal static bool TryFindOpen(string assetGuid, out DialectGraph graph)
+        {
+            graph = GraphWindows().Select(OpenGraph).FirstOrDefault(open => open.AssetGuid.ToString() == assetGuid);
+            return graph != null;
+        }
+
+        static IEnumerable<EditorWindow> GraphWindows() =>
+            Resources.FindObjectsOfTypeAll<EditorWindow>().Where(window => OpenGraph(window) != null);
+
+        static DialectGraph OpenGraph(EditorWindow window) => (window as IGraphWindow)?.Graph as DialectGraph;
+
         public override bool IsConnectionAllowed(IPort source, IPort destination)
         {
             if (source == null || destination == null || source.GetNode() == destination.GetNode() || source.Direction == destination.Direction)
                 return false;
-            if (base.IsConnectionAllowed(source, destination)) return true;
             var input = source.Direction == PortDirection.Input ? source : destination;
             var output = source.Direction == PortDirection.Output ? source : destination;
-            if (input.IsConnected) return false;
             if (output.GetNode() is SharedVariableNode shared && shared.TryGetResolvedType(out var sharedType))
-            {
-                if (input.DataType == typeof(DialectText)) return DialectValueCompiler.IsTextType(sharedType);
-                return input.DataType.IsAssignableFrom(sharedType);
-            }
-            if (input.DataType == typeof(DialectText) && DialectValueCompiler.IsTextType(output.DataType)) return true;
-            return input.DataType.IsAssignableFrom(output.DataType);
+                return Accepts(input.DataType, sharedType);
+            return base.IsConnectionAllowed(source, destination) || Accepts(input.DataType, output.DataType);
         }
+
+        static bool Accepts(Type input, Type output) =>
+            input == typeof(DialectText) ? DialectValueCompiler.IsTextType(output) : input.IsAssignableFrom(output);
 
         public override void OnGraphChanged(GraphLogger logger)
         {
-            var mode = strictValidationRequested ? DialectValidationMode.Strict : DialectValidationMode.Live;
-            strictValidationRequested = false;
-            Validate(logger, mode);
+            Validate(logger, strictValidation ? DialectValidationMode.Strict : DialectValidationMode.Live);
+            strictValidation = hasImportErrors;
+            Changed?.Invoke(logger.GraphChanges);
         }
 
-        public void RequestStrictValidation() => strictValidationRequested = true;
+        public IReadOnlyList<string> ValidateAndSave()
+        {
+            strictValidation = true;
+            RefreshView();
+            var path = GraphDatabase.GetGraphAssetPath(this);
+            using (new AssetDatabase.AssetEditingScope())
+            {
+                GraphDatabase.SaveGraph(this);
+                AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
+            }
+            var diagnostics = AssetDatabase.LoadAssetAtPath<DialectRuntimeGraph>(path).Diagnostics;
+            hasImportErrors = diagnostics.Count > 0;
+            return diagnostics;
+        }
+
+        void RefreshView()
+        {
+            var node = GetNodes().OfType<Node>().FirstOrDefault();
+            if (node == null) return;
+            UndoBeginRecordGraph("Validate dialogue graph", node);
+            UndoEndRecordGraph();
+        }
 
         public void Validate(GraphLogger logger) => Validate(logger, DialectValidationMode.Strict);
 
@@ -88,7 +130,7 @@ namespace Dialect.Editor
             if (ends.Count == 0) logger.LogError("The graph needs at least one End node.", this,
                 new GraphLogAction("Create End", context => ((DialectGraph)context).CreateEnd()));
 
-            ValidateBlackboards(logger);
+            DialectBlackboardValidator.Validate(this, (message, board) => ReportBlackboardProblem(logger, message, board));
 
             foreach (var node in nodes.OfType<DialectNode>())
             {
@@ -107,44 +149,15 @@ namespace Dialect.Editor
             var reachable = FindReachable(starts[0]);
             foreach (var node in nodes.OfType<DialectNode>().Where(node => !reachable.Contains(node)))
                 logger.LogWarning($"{node.Title} is unreachable from Start.", node);
-            if (HasAutomaticCycle(starts[0])) logger.LogError("The graph contains an automatic flow cycle that can only stop at the runtime step limit.", this);
+            if (HasAutomaticCycle(reachable)) logger.LogError(AutomaticCycleMessage, this);
         }
 
-        void ValidateBlackboards(GraphLogger logger)
+        internal static bool HasAutomaticCycle(StartNode start) => HasAutomaticCycle(FindReachable(start));
+
+        void ReportBlackboardProblem(GraphLogger logger, string message, DialectBlackboard board)
         {
-            var boards = new HashSet<DialectBlackboard>();
-            var ids = new HashSet<string>();
-            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var variable in GetVariables())
-            {
-                ids.Add(variable.ID.ToString());
-                if (!string.IsNullOrWhiteSpace(variable.Name) && !names.Add(variable.Name))
-                    logger.LogError($"Local variable name '{variable.Name}' is duplicated.", this);
-            }
-            foreach (var board in blackboards)
-            {
-                if (board == null) { logger.LogError("A shared blackboard reference is missing.", this); continue; }
-                if (!boards.Add(board))
-                {
-                    logger.LogError($"Shared blackboard '{board.name}' is referenced more than once.", this,
-                        new GraphLogAction("Select Blackboard", _ => UnityEditor.Selection.activeObject = board));
-                    continue;
-                }
-                var messages = new List<string>();
-                board.GetDiagnostics(messages);
-                foreach (var message in messages)
-                    logger.LogError($"{board.name}: {message}", this,
-                        new GraphLogAction("Select Blackboard", _ => UnityEditor.Selection.activeObject = board));
-                foreach (var variable in board.Variables)
-                {
-                    if (variable != null && !ids.Add(variable.Id))
-                        logger.LogError($"Variable ID '{variable.Id}' conflicts between local/shared blackboards.", this,
-                            new GraphLogAction("Select Blackboard", _ => UnityEditor.Selection.activeObject = board));
-                    if (variable != null && !string.IsNullOrWhiteSpace(variable.Name) && !names.Add(variable.Name))
-                        logger.LogError($"Variable name '{variable.Name}' conflicts between local/shared blackboards.", this,
-                            new GraphLogAction("Select Blackboard", _ => UnityEditor.Selection.activeObject = board));
-                }
-            }
+            if (board == null) logger.LogError(message, this);
+            else logger.LogError(message, this, new GraphLogAction("Select Blackboard", _ => Selection.activeObject = board));
         }
 
         void CreateStart()
@@ -163,16 +176,16 @@ namespace Dialect.Editor
             GraphDatabase.SaveGraph(this);
         }
 
-        static bool HasAutomaticCycle(INode start)
+        static bool HasAutomaticCycle(IEnumerable<INode> nodes)
         {
             var visiting = new HashSet<INode>();
             var visited = new HashSet<INode>();
-            return Visit(start, visiting, visited);
+            return nodes.Any(node => Visit(node, visiting, visited));
         }
 
         static bool Visit(INode node, ISet<INode> visiting, ISet<INode> visited)
         {
-            if (node is IDialectNodeCompiler compiler && compiler.WaitsForInput) return false;
+            if (node is IDialectNodeCompiler compiler && compiler.PausesFlow) return false;
             if (visiting.Contains(node)) return true;
             if (!visited.Add(node)) return false;
             visiting.Add(node);

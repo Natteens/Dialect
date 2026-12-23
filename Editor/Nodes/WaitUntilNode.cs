@@ -5,7 +5,7 @@ using Unity.GraphToolkit.Editor;
 
 namespace Dialect.Editor.Nodes
 {
-    [Serializable, Node("Flow", null, "Wait Until", "Packages/com.natteens.dialect/Editor/Styles/DialectNodes.uss")]
+    [Serializable, Node("Flow", DialectNodeAssets.Icons + "hourglass.png", "Wait Until", DialectNodeAssets.Stylesheet)]
     public sealed class WaitUntilNode : DialectNode, IDialectNodeCompiler
     {
         public const string ConditionPort = "condition";
@@ -29,6 +29,6 @@ namespace Dialect.Editor.Nodes
                 context.Error("Wait Until must continue to another node.");
         }
 
-        public bool WaitsForInput => false;
+        public bool PausesFlow => true;
     }
 }
